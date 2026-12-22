@@ -1,0 +1,65 @@
+import { expect, test } from './helpers';
+
+test('estimates a described meal, lets it be corrected, and adds it', async ({ app }) => {
+  await app.getByRole('button', { name: 'Add to lunch' }).click();
+  await app.getByRole('button', { name: 'Photo or text' }).click();
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('Describe the meal or add a photo first.')).toBeVisible();
+  await app.getByLabel('What did you eat?').fill('2 roti and dal');
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('368 kcal, 15 g protein, 12 g fibre')).toBeVisible();
+  // Names from the model are shown as text, never as markup
+  await expect(app.getByText('<b>Dal</b> tadka', { exact: false })).toBeVisible();
+  await app.getByRole('button', { name: 'More Roti' }).click();
+  await expect(app.getByText('423 kcal')).toBeVisible();
+  await app.getByRole('dialog').getByRole('button', { name: 'Add to lunch' }).click();
+  await expect(app.getByRole('region', { name: 'Lunch' })).toContainText('423 kcal');
+});
+
+test('reads a photo, and says when there is no food or the service is busy', async ({ app }) => {
+  await app.getByRole('button', { name: 'Add to lunch' }).click();
+  await app.getByRole('button', { name: 'Photo or text' }).click();
+  await app.getByLabel('Add a photo').setInputFiles('public/icons/icon-512.png');
+  await expect(app.getByAltText('Your meal')).toBeVisible();
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('Masala dosa')).toBeVisible();
+  await app.getByRole('button', { name: 'Remove photo' }).click();
+  await app.getByLabel('What did you eat?').fill('nothing');
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('No food was found.')).toBeVisible();
+  await app.getByLabel('What did you eat?').fill('overloaded');
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('The estimator is busy. Try again in a minute.')).toBeVisible();
+  // The test server allows three a day
+  await app.getByLabel('What did you eat?').fill('one more roti');
+  await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  await expect(app.getByText('You have used today’s 3 estimates and questions.')).toBeVisible();
+});
+
+test('the coach answers with the person’s own numbers', async ({ app }) => {
+  await app.getByRole('link', { name: 'Eat' }).click();
+  await app.getByRole('button', { name: 'Ask the coach' }).click();
+  await app.getByRole('button', { name: 'What should I eat for dinner?' }).click();
+  await expect(app.getByText('Have dal, two roti and curd. Your plan is 1940 kcal.')).toBeVisible();
+  await app.getByLabel('Your question').fill('And tomorrow?');
+  await expect(app.getByRole('button', { name: 'Ask', exact: true })).toBeEnabled();
+  await app.keyboard.press('Enter');
+  await expect(app.getByText('Your plan is 1940 kcal.')).toHaveCount(2);
+  await app.getByRole('button', { name: 'Close' }).click();
+  await app.getByRole('button', { name: 'Ask the coach' }).click();
+  await expect(app.getByText('And tomorrow?')).toBeVisible();
+});
+
+test('refuses requests from other websites and from nobody', async ({ app, playwright }) => {
+  const evil = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' };
+  for (const path of ['/api/sync', '/api/estimate', '/api/coach'])
+    expect((await app.request.post(path, { data: {}, headers: evil })).status(), path).toBe(403);
+  const stranger = await playwright.request.newContext({
+    baseURL: 'http://localhost:3210',
+    extraHTTPHeaders: { origin: 'http://localhost:3210' },
+  });
+  for (const path of ['/api/sync', '/api/estimate', '/api/coach'])
+    expect((await stranger.post(path, { data: {} })).status(), path).toBe(401);
+  expect((await stranger.get('/api/barcode/8901491101837')).status()).toBe(401);
+  await stranger.dispose();
+});

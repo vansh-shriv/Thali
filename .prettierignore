@@ -1,0 +1,8 @@
+.next
+.data
+drizzle
+node_modules
+package-lock.json
+playwright-report
+public
+test-results

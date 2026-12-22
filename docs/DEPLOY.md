@@ -1,0 +1,127 @@
+# Putting Thali online
+
+Two ways are covered here. Vercel with Neon is the quicker one and is free for a personal copy. Docker is for a server of your own.
+
+## Vercel and Neon
+
+You need a GitHub account and a Vercel account.
+
+### 1. Put the code on GitHub
+
+Create an empty **private** repository on GitHub, then run this in the project folder with your repository's address:
+
+```bash
+git init -b main
+git add .
+git commit -m "Thali"
+git remote add origin https://github.com/YOUR-NAME/thali.git
+git push -u origin main
+```
+
+### 2. Import it on Vercel
+
+Go to https://vercel.com/new, choose the repository and press **Deploy**. There is nothing to change. This first deploy has no database yet, so only the front page works.
+
+### 3. Add the database
+
+1. In the Vercel project, open **Storage**, choose to create a database, and pick **Neon**.
+2. Choose the **Singapore** region, the closest one to India that Neon offers. It cannot be changed later. The app is set to run in Singapore too (`regions` in `vercel.json`), because it should be next to its database. If you pick another region, change that line to match.
+3. Connect it to the project, for the **Production** environment only. Otherwise test deployments would write to your real data.
+
+This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you.
+
+### 4. Say who can use it
+
+In **Settings > Environment Variables**, add `ALLOWED_EMAILS` for Production, with your email address as the value. Only addresses in this list can create an account. Separate several with commas.
+
+### 5. Deploy again
+
+In **Deployments**, open the menu on the latest one and choose **Redeploy**. The database's tables are created during the build.
+
+### 6. Check it
+
+Open `https://your-address/api/health`. It should say `{"ok":true}`. If not, it names what is missing.
+
+Create your account, then on your phone open the same address and use **Settings > Install**.
+
+### Bring your log from the Claude version
+
+In the Claude version, use **Download my data**. In Thali, go to **Settings > Your data > Choose a file**. Importing the same file twice does not add anything twice.
+
+## Optional extras
+
+Add these the same way as in step 4, then redeploy. `.env.example` lists every setting.
+
+### Photo estimates and the coach
+
+Set `ANTHROPIC_API_KEY` to a key from https://platform.claude.com. This is billed separately from a Claude subscription, and you buy credit first ($5 at the least, in December 2026). With the default model, Claude Haiku 5.5, an estimate should cost around a tenth of a US cent.
+
+Each person gets 40 requests a day and everyone together 500. Change that with `AI_DAILY_LIMIT` and `AI_DAILY_TOTAL`. Set a monthly spending limit in the Claude Console as well.
+
+### Password reset by email
+
+Create a key at https://resend.com, verify a domain there, and set `RESEND_API_KEY` and `EMAIL_FROM`.
+
+Without email, you can still reset a password from your computer. Put the `DATABASE_URL` from Vercel in a `.env` file, then:
+
+```bash
+npm run password -- you@example.com
+```
+
+### Your own domain
+
+Add it in **Settings > Domains**, set `APP_URL` to it, and redeploy. People will have to sign in once more at the new address.
+
+## If it was put online without GitHub
+
+A copy that was uploaded straight to Vercel works the same, but pushing code does not update it. To change that, do step 1 above, then connect the repository under **Settings > Git** in the Vercel project. From then on, every push to `main` deploys. The database and settings stay as they are.
+
+## Living with it
+
+- **Updates**: every push to `main` deploys. The database is brought up to date first, and if that fails the old version stays up.
+- **Backups**: use **Settings > Download backup** now and then. Neon can also restore a database to an earlier moment; how far back depends on the plan. The app notices a restored database and syncs again from the start.
+- **Free limits**: in December 2026, Neon's free plan has 1 GB of storage and pauses the database after five minutes without use, so the first request after a break takes a moment. Vercel's free plan is for personal, non-commercial use.
+
+## Before you open it to other people
+
+- Empty `ALLOWED_EMAILS`, so that anyone can sign up.
+- Set up email. Without it, nobody can reset a password without you.
+- Set `CONTACT_EMAIL`. It appears on the privacy page.
+- Read `/privacy` and `/terms` as the person responsible for them. Food and weight logs are personal data, and your country's law applies to how you handle them (in India, the Digital Personal Data Protection Act).
+
+## Docker
+
+On a server with Docker, in the project folder:
+
+1. Copy `.env.example` to `.env`. Set `ALLOWED_EMAILS` and `APP_URL` (such as `https://thali.example.com`), and add a line `POSTGRES_PASSWORD=` with letters and digits.
+2. Start it:
+
+   ```bash
+   docker compose up -d --build
+   ```
+
+3. Put a reverse proxy with HTTPS in front of port 3000, such as Caddy. The camera, offline use and installing all need HTTPS. The proxy must set `X-Forwarded-For` itself, because sign-in limits rely on it.
+
+To update, get the new code and run the same command. To back up the database:
+
+```bash
+docker compose exec db pg_dump -U thali thali > thali.sql
+```
+
+To set a new password for someone:
+
+```bash
+docker compose run --rm tools npm run password -- you@example.com
+```
+
+## When something is wrong
+
+| What you see                                       | Why, and what to do                                                                                  |
+| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| Nothing works except the front page                | Open `/api/health`. It names the missing setting. After adding it, redeploy                          |
+| "This server only accepts invited email addresses" | Add the address to `ALLOWED_EMAILS` and redeploy                                                     |
+| "This request came from another site"              | The app is open at an address it does not know. Set `APP_URL`, or add the address to `EXTRA_ORIGINS` |
+| No "Photo or text" tab, no coach                   | `ANTHROPIC_API_KEY` is not set                                                                       |
+| Estimates always fail                              | The key has no credit, or is wrong. The server's log has the reason                                  |
+| The camera does not start                          | It needs HTTPS and permission. Typing the digits always works                                        |
+| An old version keeps showing                       | Close every tab of the app and open it again                                                         |

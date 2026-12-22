@@ -1,0 +1,77 @@
+# How Thali is built
+
+Next.js 16 with React 19 and TypeScript, Tailwind 4, Postgres through Drizzle, and Better Auth for accounts. One web app and one database; there are no other services to run.
+
+## The idea behind it
+
+People log food in a mess, on a train, or in a kitchen with poor signal, and look at the result later on a computer. So every tap has to work at once, with or without a network, and two devices have to agree afterwards. Most of the design follows from that.
+
+```mermaid
+flowchart LR
+  screens[Screens] <--> store[Store in memory]
+  store <--> idb[(IndexedDB: records and queued changes)]
+  store <-->|POST /api/sync| server[Server]
+  server <--> pg[(Postgres)]
+```
+
+- **Pages are the same static files for everybody.** They hold no personal data, so they open from a cache and offline. `public/sw.js` keeps copies.
+- **Screens read and write the `Store`** (`src/client/store.ts`) and never wait for the network. An edit is applied on screen, then saved to IndexedDB with a queued change.
+- **`sync()` delivers the queue** after an edit, once a minute while the app is open, and when the connection or the tab comes back.
+
+## Sync
+
+There is one endpoint. The browser sends the last revision number it has seen, called the cursor, and up to 200 changes. The server answers with every record that changed since.
+
+- A change holds only the fields that were touched, or `null` to delete. A phone that sets water and a computer that sets steps on the same day therefore both win. If both set the same field, the later arrival wins.
+- Every saved record gets the person's next revision number, under a lock on their `sync_state` row. Two devices take turns, and "everything after revision N" is never missing something.
+- Sending the same change twice is harmless, so a lost answer is simply sent again.
+- Deleted records stay in the database as markers, so that other devices hear about the deletion.
+- If a cursor is ahead of the server, the database was restored from a backup. The browser then forgets its copy and starts again, keeping its unsent changes.
+- A change that fails validation comes back as rejected, with the record as the server has it, and the screen returns to that.
+
+The unit tests in `tests/unit/store.test.ts` and `sync-server.test.ts` cover these cases, and run against real Postgres when `TEST_DATABASE_URL` is set.
+
+## Calculations
+
+Everything in `src/core` is plain functions with no React and no network, shared by the browser and the server.
+
+- `nutrition.ts`: calorie needs (Mifflin-St Jeor), the plan with its safety limits, and nutrient targets.
+- `progress.ts`: the trend line, which moves a fifth of the way to each new day's weight, the weekly review, and the forecast.
+- `coach.ts`: which single next step to show on Today.
+- `ideas.ts`: the week of meals, and how roti and rice are scaled to fit a target.
+- `records.ts`: what may be saved. The server checks every write with it, and the browser checks imported backups.
+
+The limits that protect people are enforced on the server as well as in the forms: adults only, no underweight goals, and no target under 1,500 kcal for men or 1,200 for women.
+
+## Security
+
+- Every API route checks the session itself. `src/proxy.ts` only sends people to the right page and protects nothing.
+- Requests that change something must come from the app's own address.
+- Every query is filtered by the signed-in person's id, which is also part of the primary keys.
+- Sessions are signed with a key that the server makes on its first start and keeps in the database, or with `BETTER_AUTH_SECRET` if that is set.
+- Passwords are hashed by Better Auth (scrypt). Sign-in tries are limited per network address, and counted in the database so that limits hold across servers.
+- A strict content security policy means no other site can run code in the page, receive data from it, or frame it.
+- Text from Claude, Open Food Facts and imported files is validated and shown as text, never as HTML.
+- Logs never contain what people send. Photos are shrunk in the browser, which removes their location, and are not stored.
+
+## Claude
+
+Two routes use it, both optional. `/api/estimate` turns a photo or a sentence into foods, using structured output and then forcing every number into the range the database accepts. `/api/coach` streams an answer. What the coach knows about the person is read from the database, so nobody can change its limits from the browser.
+
+## Look
+
+Off-white and one deep green, with marigold only for the one thing to do next. The four katori colours always mean protein, fibre, carbs and fat. All colours are in `src/app/globals.css`, with a dark set. Figtree is served from the app itself.
+
+The bottom bar becomes a sidebar at 52rem (`desk`). Inside a page, columns depend on the space available (`@container`) and not on the screen, because the sidebar takes some of it.
+
+## Common changes
+
+- **A food**: add a line to `src/core/foods.ts`. Never change an existing id, because logs refer to it.
+- **A meal idea**: add it at the end of its list in `src/core/ideas.ts`, because saved swaps refer to positions.
+- **A new field on a record**: add it to `types.ts`, `records.ts` (with a default, so that older data stays valid) and `src/server/schema.ts`, then run `npm run db:generate`.
+- **Barcode reader**: after updating `barcode-detector`, copy its file again: `cp node_modules/zxing-wasm/dist/reader/zxing_reader.wasm public/`. A test fails if you forget.
+- **Next.js**: read the notes in `node_modules/next/dist/docs` first. Several things differ from older versions.
+
+## Tests
+
+`npm test` covers calculations, sync, import, limits and barcodes. `npm run test:e2e` drives the production build in Chrome at phone and computer sizes: accounts, logging, sync between two devices, offline use, import and backup, the camera (with a recorded barcode), accessibility in both themes, and layout from 320 to 1600 pixels. Claude, Open Food Facts and email are replaced by `tests/e2e/fake-services.mjs`.

@@ -1,0 +1,13 @@
+import type { Metadata } from 'next';
+import { SignInForm } from '../../../components/account/forms';
+import { AccountFrame } from '../../../components/account/frame';
+
+export const metadata: Metadata = { title: 'Sign in' };
+
+export default function Page() {
+  return (
+    <AccountFrame title="Sign in">
+      <SignInForm />
+    </AccountFrame>
+  );
+}

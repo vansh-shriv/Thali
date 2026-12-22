@@ -1,0 +1,175 @@
+@import 'tailwindcss';
+
+/*
+ * Colours. Off-white and one deep green carry the app; marigold marks the one thing to do next. The four katori colours
+ * (dal, palak, rice, curry) belong to the thali and always mean protein, fibre, carbs and fat.
+ */
+:root {
+  color-scheme: light;
+  --paper: #f7f6f1;
+  --card: #ffffff;
+  --ink: #18241d;
+  --mute: #566259;
+  --line: #e3e3da;
+  --soft: #eceee4;
+  --thumb: #ffffff;
+  --field: #1d4a37;
+  --act: #1d4a37;
+  --on-act: #ffffff;
+  --bad: #a63d22;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --paper: #0f1612;
+    --card: #17211b;
+    --ink: #eaf0ea;
+    --mute: #a3b0a7;
+    --line: #2a372f;
+    --soft: #202c25;
+    --thumb: #3a4b41;
+    --field: #1a4131;
+    --act: #8fcfae;
+    --on-act: #0f1612;
+    --bad: #f0997f;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0f1612;
+  --card: #17211b;
+  --ink: #eaf0ea;
+  --mute: #a3b0a7;
+  --line: #2a372f;
+  --soft: #202c25;
+  --thumb: #3a4b41;
+  --field: #1a4131;
+  --act: #8fcfae;
+  --on-act: #0f1612;
+  --bad: #f0997f;
+}
+
+@theme inline {
+  --font-sans: var(--font-figtree), ui-sans-serif, system-ui, sans-serif;
+  --color-paper: var(--paper);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-soft: var(--soft);
+  --color-thumb: var(--thumb);
+  --color-field: var(--field);
+  --color-act: var(--act);
+  --color-on-act: var(--on-act);
+  --color-bad: var(--bad);
+}
+@theme {
+  /* The same in both themes: the thali is a steel plate, and these sit on it or on the green */
+  --color-steel-ink: #18241d;
+  --color-on-field: #ffffff;
+  --color-on-field-mute: #d6e3da;
+  --color-sun: #f0b43c;
+  --color-dal: #f0bd45;
+  --color-palak: #9cc47f;
+  --color-rice: #dfd0a6;
+  --color-curry: #eb9a62;
+  /* Where the bottom bar becomes a sidebar */
+  --breakpoint-desk: 52rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    -webkit-tap-highlight-color: transparent;
+  }
+  button,
+  summary,
+  select,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+  :focus-visible {
+    outline: 2px solid var(--act);
+    outline-offset: 2px;
+  }
+  .on-field :focus-visible {
+    outline-color: var(--color-sun);
+  }
+}
+
+@utility field-input {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 0.625rem;
+  background: var(--card);
+  color: var(--ink);
+  /* 16px stops iPhones from zooming in on focus */
+  font-size: 1rem;
+  &::placeholder {
+    color: var(--mute);
+    opacity: 0.75;
+  }
+  &[aria-invalid='true'] {
+    border-color: var(--bad);
+  }
+}
+/* Page gutter, clear of a phone's rounded corners and notch */
+@utility gutter {
+  padding-left: max(clamp(1rem, 4vw, 2.75rem), env(safe-area-inset-left));
+  padding-right: max(clamp(1rem, 4vw, 2.75rem), env(safe-area-inset-right));
+}
+@utility scroll-row {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  & > * {
+    flex: none;
+  }
+}
+
+dialog::backdrop {
+  background: #0a120ea6;
+}
+dialog[open] {
+  opacity: 1;
+  translate: 0 0;
+  transition:
+    translate 0.2s ease-out,
+    opacity 0.15s ease-out;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    translate: 0 20px;
+  }
+}
+
+/* The thali fills as food is logged */
+.katori-fill {
+  transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.rim-fill {
+  transition: stroke-dashoffset 0.6s cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}

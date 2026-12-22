@@ -1,0 +1,56 @@
+import type { Metadata } from 'next';
+import { DocumentPage } from '../../components/document-page';
+
+export const metadata: Metadata = {
+  title: 'Privacy',
+  description: 'What Thali stores, where it goes and how to delete it.',
+};
+
+export default function Privacy() {
+  return (
+    <DocumentPage title="Privacy" updated="23 December 2026">
+      <p>A food and weight log is personal, so this page says exactly what the app does with it.</p>
+      <h2>What is stored</h2>
+      <ul>
+        <li>Your email address and a scrambled form of your password that cannot be turned back into it.</li>
+        <li>
+          The answers behind your plan: birth month and year, height, sex, weights, activity level and food preference.
+        </li>
+        <li>What you log: food, exercise, weight, waist, water, steps and sleep, and the foods and meals you save.</li>
+        <li>
+          For each device you sign in on, its network address, its browser name and the time, so that sessions can be
+          ended and break-in attempts slowed down.
+        </li>
+      </ul>
+      <p>
+        This is kept in the app’s database. A copy of your log is also kept in your browser, so the app works offline.
+        Signing out removes that copy.
+      </p>
+      <h2>What leaves the app</h2>
+      <ul>
+        <li>
+          <b>Photo and text estimates, and the coach.</b> If you use them, the photo or text goes to Anthropic, the
+          company behind the Claude AI model. For the coach this includes your age, sex, height, weight, targets, and
+          today’s food and exercise. Your email address is not sent. Photos are shrunk first, which removes location
+          details, and the app does not keep them.
+        </li>
+        <li>
+          <b>Barcodes.</b> The number on the packet is sent to Open Food Facts from our server, without anything about
+          you.
+        </li>
+        <li>
+          <b>Emails.</b> If this server sends password links, your address is passed to Resend, which delivers them.
+        </li>
+      </ul>
+      <p>
+        Nothing is sold or used for advertising. There are no analytics or tracking scripts. The only cookie is the one
+        that keeps you signed in.
+      </p>
+      <h2>Seeing and deleting your data</h2>
+      <p>
+        In Settings you can download everything you have logged, and delete your account. Deleting removes your data
+        from the database straight away. The hosting company may keep database backups for a limited time after that.
+      </p>
+    </DocumentPage>
+  );
+}
