@@ -30,9 +30,9 @@ Go to https://vercel.com/new, choose the repository and press **Deploy**. There 
 
 This sets `DATABASE_URL` and `DATABASE_URL_UNPOOLED` for you.
 
-### 4. Say who can use it
+### 4. Decide who can use it
 
-In **Settings > Environment Variables**, add `ALLOWED_EMAILS` for Production, with your email address as the value. Only addresses in this list can create an account. Separate several with commas.
+Anyone who opens the address can create an account. To keep a copy to yourself or a few people, add `ALLOWED_EMAILS` for Production in **Settings > Environment Variables**, with the email addresses separated by commas. Only those can then create an account.
 
 ### 5. Deploy again
 
@@ -40,7 +40,7 @@ In **Deployments**, open the menu on the latest one and choose **Redeploy**. The
 
 ### 6. Check it
 
-Open `https://your-address/api/health`. It should say `"ok":true`. If not, it names what is missing. `region` is where the app runs: `sin1` is Singapore, next to the database.
+Open `https://your-address/api/health`. It should say `"ok":true`. If not, it names what is missing. `signUps` is `open` when anyone can create an account, and `invited` when `ALLOWED_EMAILS` is set. `region` is where the app runs: `sin1` is Singapore, next to the database.
 
 Create your account, then on your phone open the same address and use **Settings > Install**.
 
@@ -84,8 +84,7 @@ A copy that was uploaded straight to Vercel works the same, but pushing code doe
 
 ## Before you open it to other people
 
-- Empty `ALLOWED_EMAILS`, so that anyone can sign up.
-- Set up email. Without it, nobody can reset a password without you.
+- Set up email. Without it, nobody can reset a password without you. The sign-up page says so until you do.
 - Set `CONTACT_EMAIL`. It appears on the privacy page.
 - Read `/privacy` and `/terms` as the person responsible for them. Food and weight logs are personal data, and your country's law applies to how you handle them (in India, the Digital Personal Data Protection Act).
 
@@ -93,7 +92,7 @@ A copy that was uploaded straight to Vercel works the same, but pushing code doe
 
 On a server with Docker, in the project folder:
 
-1. Copy `.env.example` to `.env`. Set `ALLOWED_EMAILS` and `APP_URL` (such as `https://thali.example.com`), and add a line `POSTGRES_PASSWORD=` with letters and digits.
+1. Copy `.env.example` to `.env`. Set `APP_URL` (such as `https://thali.example.com`), and add a line `POSTGRES_PASSWORD=` with letters and digits. Set `ALLOWED_EMAILS` if it should not be open to everyone.
 2. Start it:
 
    ```bash

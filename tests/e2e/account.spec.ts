@@ -41,6 +41,23 @@ test('someone new signs up, answers the questions and gets a plan', async ({ pag
   }).toPass();
 });
 
+test('signing in before there is an account leads to creating one', async ({ page }) => {
+  const email = newEmail();
+  await page.goto('/sign-in');
+  await page.getByLabel('Email').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Sign in' }).click();
+  const answer = page.getByRole('alert').filter({ hasText: 'do not match an account' });
+  await answer.getByRole('link', { name: 'create an account' }).click();
+
+  await expect(page).toHaveURL('/sign-up');
+  // The page before this one is kept, hidden, so that going back is instant
+  await expect(page.getByLabel('Email').filter({ visible: true })).toHaveValue(email);
+  await page.getByLabel('Password', { exact: true }).filter({ visible: true }).fill(PASSWORD);
+  await page.getByRole('button', { name: 'Create account' }).click();
+  await expect(page.getByRole('heading', { name: 'Set up your plan' })).toBeVisible();
+});
+
 test('refuses to plan for a minor', async ({ page, context }) => {
   await createAccount(context);
   await page.goto('/setup');

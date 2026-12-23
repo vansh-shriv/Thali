@@ -10,6 +10,7 @@ import { MEALS, type EntityName, type Records } from './types';
 const between = (min: number, max: number) => z.number().min(min).max(max);
 const whole = (min: number, max: number) => z.number().int().min(min).max(max);
 const text = (max: number) => z.string().trim().min(1).max(max);
+const atMost = (max: number) => (v: object | null) => !v || Object.keys(v).length <= max;
 export const dateSchema = z
   .string()
   .refine(isRealDate, 'Not a calendar date')
@@ -48,7 +49,7 @@ const profile = z
     // 1200 is the lowest target the app ever sets
     kcal: whole(1200, 6000),
     checkedOn: dateSchema.nullable(),
-    swaps: z.record(z.string().regex(/^[0-6][a-z]{1,20}$/), whole(0, 50)),
+    swaps: z.record(z.string().regex(/^[0-6][a-z]{1,20}$/), whole(0, 50)).refine(atMost(100)),
   })
   .superRefine((p, ctx) => {
     if (p.sex === 'm' && p.kcal < 1500) ctx.addIssue({ code: 'custom', message: 'Target below the safe floor' });
@@ -81,7 +82,10 @@ const activity = z.object({
   kcal: whole(0, 10000),
   strength: z.boolean(),
   routine: z.enum(['A', 'B']).nullable(),
-  lifts: z.record(z.string().max(4), z.object({ kg: z.string().max(12), reps: z.string().max(40) })).nullable(),
+  lifts: z
+    .record(z.string().max(4), z.object({ kg: z.string().max(12), reps: z.string().max(40) }))
+    .nullable()
+    .refine(atMost(40)),
   loggedAt: timestamp,
 });
 

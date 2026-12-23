@@ -6,6 +6,19 @@ export const ENTITIES: readonly EntityName[] = ['profile', 'day', 'entry', 'acti
 /** Most changes the browser sends, and most rows the server returns, in one round */
 export const MAX_MUTATIONS = 200;
 export const MAX_ROWS = 1000;
+/**
+ * Most records of each kind one account can hold, counting deleted ones. That is many years of honest use. Without it, a
+ * single account could fill the database and stop the app for everyone.
+ */
+export const MAX_RECORDS: Record<EntityName, number> = {
+  profile: 1,
+  day: 10_000,
+  entry: 40_000,
+  activity: 10_000,
+  food: 2_000,
+  meal: 300,
+};
+export const ACCOUNT_FULL = 'Account full';
 
 /** One change. `patch` holds the fields that changed, or null to delete. New records send every field. */
 export type Mutation<E extends EntityName = EntityName> = {

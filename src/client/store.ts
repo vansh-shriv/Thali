@@ -1,6 +1,13 @@
 import { buildDay } from '../core/log';
 import { newId } from '../core/format';
-import { MAX_MUTATIONS, type Features, type Mutation, type SyncRequest, type SyncResponse } from '../core/sync';
+import {
+  ACCOUNT_FULL,
+  MAX_MUTATIONS,
+  type Features,
+  type Mutation,
+  type SyncRequest,
+  type SyncResponse,
+} from '../core/sync';
 import type {
   Activity,
   DayRecord,
@@ -252,9 +259,11 @@ export class Store {
     await settle;
     if (answer.rejected.length)
       this.options.onProblem?.(
-        answer.rejected.length === 1
-          ? 'One change was not valid, so it was undone.'
-          : `${answer.rejected.length} changes were not valid, so they were undone.`,
+        answer.rejected.some((r) => r.reason === ACCOUNT_FULL)
+          ? 'Your account holds as much as it can, so the newest entries were not saved.'
+          : answer.rejected.length === 1
+            ? 'One change was not valid, so it was undone.'
+            : `${answer.rejected.length} changes were not valid, so they were undone.`,
       );
     return answer.hasMore || this.snapshot.sync.waiting > 0;
   }

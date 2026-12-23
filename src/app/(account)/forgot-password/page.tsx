@@ -25,7 +25,7 @@ async function Reset() {
   return (
     <>
       <p>
-        This server cannot send email yet, so it cannot send a reset link.{' '}
+        Thali cannot send reset links by email yet.{' '}
         {env.contactEmail ? (
           <>
             Write to{' '}

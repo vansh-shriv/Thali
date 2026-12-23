@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { Mutation, Row } from '@/core/sync';
+import { ACCOUNT_FULL, MAX_MUTATIONS, MAX_RECORDS, type Mutation, type Row } from '@/core/sync';
 import type { Db } from '@/server/db';
 import * as schema from '@/server/schema';
 import { sync, syncRequestSchema } from '@/server/sync';
@@ -142,6 +142,19 @@ describe('refusing bad data', () => {
         JSON.stringify(change),
       ).toHaveLength(1);
   });
+  it('limits the size of a single record', async () => {
+    const user = await addUser(db);
+    const many = (n: number) =>
+      Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i), { kg: '5', reps: '8' }]));
+    const { rejected } = await send(
+      user,
+      0,
+      put('activity', 'activity-1', walk({ lifts: many(41) })),
+      put('activity', 'activity-2', walk({ lifts: many(40) })),
+    );
+    expect(rejected).toMatchObject([{ key: 'activity-1' }]);
+  });
+
   it('drops fields it does not know', async () => {
     const user = await addUser(db);
     const { rows } = await send(
@@ -167,6 +180,30 @@ describe('refusing bad data', () => {
 });
 
 describe('large and concurrent use', () => {
+  it('stops one account from filling the database, and leaves everyone else alone', async () => {
+    const [hoarder, neighbour] = [await addUser(db), await addUser(db)];
+    const meal = { name: 'Lunch', items: [{ ...entry(), qty: 1 }], createdAt: 1 };
+    const id = (i: number) => `meal-${String(i).padStart(4, '0')}`;
+    const max = MAX_RECORDS.meal;
+    for (let i = 0; i < max; i += MAX_MUTATIONS) {
+      const batch = Array.from({ length: Math.min(MAX_MUTATIONS, max - i) }, (_, k) => put('meal', id(i + k), meal));
+      expect((await send(hoarder, 0, ...batch)).rejected).toEqual([]);
+    }
+
+    const { rejected } = await send(hoarder, 0, put('meal', id(max), meal), put('meal', id(0), { name: 'Dinner' }));
+    expect(rejected).toMatchObject([{ key: id(max), reason: ACCOUNT_FULL, current: null }]);
+    const stored = await db.select().from(schema.meal).where(eq(schema.meal.userId, hoarder));
+    expect(stored).toHaveLength(max);
+    expect(stored.find((m) => m.id === id(0))?.name).toBe('Dinner');
+
+    // Deleting leaves a marker behind for other devices, so it does not make room, but undo still works
+    expect((await send(hoarder, 0, put('meal', id(1), null), put('meal', id(max), meal))).rejected).toHaveLength(1);
+    expect((await send(hoarder, 0, put('meal', id(1), meal))).rejected).toEqual([]);
+    // Other kinds of record, and other people, are not affected
+    expect((await send(hoarder, 0, put('entry', 'entry-0001', entry()))).rejected).toEqual([]);
+    expect((await send(neighbour, 0, put('meal', id(0), meal))).rejected).toEqual([]);
+  });
+
   it('pages through a long history without losing or repeating rows', async () => {
     const user = await addUser(db);
     const all = Array.from({ length: 2300 }, (_, i) =>

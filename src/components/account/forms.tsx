@@ -19,6 +19,28 @@ const useParameter = (name: string) =>
     () => undefined,
   );
 
+/**
+ * One email address for all of these pages, so that nobody types it twice on the way from "Sign in" to "Create an
+ * account". It lives in memory only, and never in the page's address.
+ */
+let typedEmail = '';
+const watchers = new Set<() => void>();
+function useEmail() {
+  const email = useSyncExternalStore(
+    (onChange) => {
+      watchers.add(onChange);
+      return () => watchers.delete(onChange);
+    },
+    () => typedEmail,
+    () => '',
+  );
+  const setEmail = (v: string) => {
+    typedEmail = v;
+    watchers.forEach((tell) => tell());
+  };
+  return [email, setEmail] as const;
+}
+
 function enter(userId: string) {
   rememberedUser.set(userId);
   openFresh('/today');
@@ -90,9 +112,9 @@ const EmailField = ({ value, onValue }: { value: string; onValue: (v: string) =>
 );
 
 export function SignInForm() {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useEmail();
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ReactNode>('');
   const [busy, setBusy] = useState(false);
 
   // Someone who is still signed in and lands here by an old link goes straight to the app
@@ -113,7 +135,19 @@ export function SignInForm() {
       .catch(() => ({ data: null, error: {} }));
     if (data) return enter(data.user.id);
     setBusy(false);
-    setError(authError(problem));
+    const message = authError(problem);
+    // The server does not say which of the two is wrong, or anyone could find out who has an account
+    if (problem && 'code' in problem && problem.code === 'INVALID_EMAIL_OR_PASSWORD')
+      return setError(
+        <>
+          {message} If you are new here,{' '}
+          <Link href="/sign-up" className="underline underline-offset-2">
+            create an account
+          </Link>{' '}
+          first.
+        </>,
+      );
+    setError(message);
   };
   return (
     <Form onSubmit={() => void submit()}>
@@ -123,10 +157,13 @@ export function SignInForm() {
       <Button type="submit" className="w-full" busy={busy}>
         {busy ? 'Signing in' : 'Sign in'}
       </Button>
-      <p className="flex flex-wrap justify-between gap-x-6 gap-y-2">
+      <p>
+        New to Thali?{' '}
         <Link href="/sign-up" className={link}>
           Create an account
         </Link>
+      </p>
+      <p>
         <Link href="/forgot-password" className={link}>
           Forgot your password?
         </Link>
@@ -135,8 +172,8 @@ export function SignInForm() {
   );
 }
 
-export function SignUpForm() {
-  const [email, setEmail] = useState('');
+export function SignUpForm({ note }: { note?: ReactNode }) {
+  const [email, setEmail] = useEmail();
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -162,6 +199,7 @@ export function SignUpForm() {
       <Button type="submit" className="w-full" busy={busy}>
         {busy ? 'Creating your account' : 'Create account'}
       </Button>
+      {note}
       <p className="text-sm text-mute">
         You must be 18 or older. By creating an account you agree to the{' '}
         <Link href="/terms" className="underline underline-offset-2">
@@ -184,7 +222,7 @@ export function SignUpForm() {
 }
 
 export function ForgotPasswordForm() {
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useEmail();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);

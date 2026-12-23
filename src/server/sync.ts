@@ -1,8 +1,17 @@
-import { and, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';
+import { and, count, eq, getTableColumns, gt, inArray, sql } from 'drizzle-orm';
 import type { PgColumn, PgTable } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import { keySchemas, recordSchemas } from '../core/records';
-import { ENTITIES, MAX_MUTATIONS, MAX_ROWS, type Mutation, type Row, type SyncResponse } from '../core/sync';
+import {
+  ACCOUNT_FULL,
+  ENTITIES,
+  MAX_MUTATIONS,
+  MAX_RECORDS,
+  MAX_ROWS,
+  type Mutation,
+  type Row,
+  type SyncResponse,
+} from '../core/sync';
 import type { EntityName, Records } from '../core/types';
 import type { Db } from './db';
 import * as t from './schema';
@@ -105,6 +114,8 @@ async function save(tx: Tx, userId: string, mutations: Mutation[]) {
     });
     const records = await load(tx, userId, entity, [...new Set(valid.map((m) => m.key))]);
     const changed = new Set<string>();
+    // Every record used up a rev when it was made, so while rev is small there is room and nothing to count
+    let room = rev + valid.length <= MAX_RECORDS[entity] ? valid.length : await roomLeft(tx, userId, entity);
 
     for (const m of valid) {
       const before = records.get(m.key)?.data ?? null;
@@ -127,6 +138,10 @@ async function save(tx: Tx, userId: string, mutations: Mutation[]) {
         });
         continue;
       }
+      if (!records.has(m.key) && room-- <= 0) {
+        rejected.push({ id: m.id, entity, key: m.key, reason: ACCOUNT_FULL, current: null });
+        continue;
+      }
       records.set(m.key, { data: result.data as Record<string, unknown> });
       changed.add(m.key);
     }
@@ -147,6 +162,13 @@ async function save(tx: Tx, userId: string, mutations: Mutation[]) {
   }
   if (rev !== state.rev) await tx.update(t.syncState).set({ rev }).where(eq(t.syncState.userId, userId));
   return { rejected };
+}
+
+/** How many more records of this kind the account can add */
+async function roomLeft(tx: Tx, userId: string, entity: EntityName) {
+  const { table } = TABLES[entity];
+  const [{ used }] = await tx.select({ used: count() }).from(table).where(eq(table.userId, userId));
+  return MAX_RECORDS[entity] - used;
 }
 
 async function load(tx: Tx, userId: string, entity: EntityName, keys: string[]) {

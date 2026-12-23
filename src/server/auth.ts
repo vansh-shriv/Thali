@@ -46,11 +46,17 @@ function create(db: Db, secret: string) {
     user: {
       deleteUser: { enabled: true },
       validateUserInfo: ({ user, source }) => {
+        if (source.action !== 'create-user') return;
         const allowed = env.allowedEmails;
-        if (source.action === 'create-user' && allowed.length && !allowed.includes(String(user.email).toLowerCase()))
+        if (allowed.length && !allowed.includes(String(user.email).toLowerCase()))
           return { error: 'signups_closed', errorDescription: 'This server only accepts invited email addresses.' };
+        // The app sends a short name and no picture. Nothing else would stop someone from storing megabytes here.
+        if ([user.name, user.email, user.image].some((v) => String(v ?? '').length > 320))
+          return { error: 'details_too_long', errorDescription: 'The name or email address is too long.' };
       },
     },
+    // Not used by the app, and it would accept a name of any length
+    disabledPaths: ['/update-user'],
     rateLimit: {
       enabled: process.env.AUTH_RATE_LIMIT !== 'off' && process.env.NODE_ENV === 'production',
       storage: 'database',
