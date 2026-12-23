@@ -40,7 +40,7 @@ In **Deployments**, open the menu on the latest one and choose **Redeploy**. The
 
 ### 6. Check it
 
-Open `https://your-address/api/health`. It should say `{"ok":true}`. If not, it names what is missing.
+Open `https://your-address/api/health`. It should say `"ok":true`. If not, it names what is missing. `region` is where the app runs: `sin1` is Singapore, next to the database.
 
 Create your account, then on your phone open the same address and use **Settings > Install**.
 
@@ -62,7 +62,7 @@ Each person gets 40 requests a day and everyone together 500. Change that with `
 
 Create a key at https://resend.com, verify a domain there, and set `RESEND_API_KEY` and `EMAIL_FROM`.
 
-Without email, you can still reset a password from your computer. Put the `DATABASE_URL` from Vercel in a `.env` file, then:
+Without email, you can still reset a password from your computer. In the project folder, run `npm ci` and put your database's address in a `.env` file as `DATABASE_URL=...`. Neon shows the address under **Connect**; Vercel hides it once it is saved. Then:
 
 ```bash
 npm run password -- you@example.com

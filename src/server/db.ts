@@ -15,6 +15,15 @@ const MIGRATION_LOCK = 727_001;
 // Kept on globalThis because the dev server reloads modules, and each reload would otherwise open new connections
 const shared = globalThis as typeof globalThis & { thaliDb?: Promise<Db> };
 
+/**
+ * This version of pg checks the server's certificate in all of these modes, as `verify-full` does. The next one will not,
+ * so ask for the check by name. That also keeps a security warning out of the logs.
+ */
+export const strictTls = (url: string) =>
+  url.includes('uselibpqcompat=true')
+    ? url
+    : url.replace(/([?&]sslmode=)(prefer|require|verify-ca)\b/, '$1verify-full');
+
 export function getDb(): Promise<Db> {
   shared.thaliDb ??= connect(env.databaseUrl).catch((error) => {
     shared.thaliDb = undefined;
@@ -26,7 +35,12 @@ export function getDb(): Promise<Db> {
 async function connect(url: string): Promise<Db> {
   if (url.startsWith('pglite:')) return openLocal(url.slice('pglite:'.length));
   if (env.migrateOnStart) await migrateDatabase(url);
-  const pool = new Pool({ connectionString: url, max: 5, idleTimeoutMillis: 10_000, connectionTimeoutMillis: 10_000 });
+  const pool = new Pool({
+    connectionString: strictTls(url),
+    max: 5,
+    idleTimeoutMillis: 10_000,
+    connectionTimeoutMillis: 10_000,
+  });
   // Without a listener, a dropped idle connection would end the process
   pool.on('error', (error) => console.error('Idle database connection failed:', error.message));
   return drizzle(pool, { schema });
@@ -50,7 +64,7 @@ export async function openLocal(dir: string): Promise<Db> {
 
 /** Applies any new files in /drizzle. Safe to run on every deploy. */
 export async function migrateDatabase(url: string) {
-  const pool = new Pool({ connectionString: url, max: 1, connectionTimeoutMillis: 15_000 });
+  const pool = new Pool({ connectionString: strictTls(url), max: 1, connectionTimeoutMillis: 15_000 });
   // A pooler in front of Postgres can hand each statement to a different session, where a session lock would get stuck
   const canLock = !/-pooler\.|pgbouncer=true|:6543\//.test(url);
   try {
