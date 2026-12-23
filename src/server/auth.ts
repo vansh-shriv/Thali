@@ -1,5 +1,5 @@
 import 'server-only';
-import { betterAuth } from 'better-auth';
+import { betterAuth, type GenericEndpointContext } from 'better-auth';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { after } from 'next/server';
 import { getDb, type Db } from './db';
@@ -43,9 +43,52 @@ function create(db: Db, secret: string) {
             }),
         }
       : undefined,
+    socialProviders: env.google
+      ? {
+          google: {
+            ...env.google,
+            // Shows whose account is about to be used, which matters on a shared computer
+            prompt: 'select_account',
+            disableIdTokenSignIn: true,
+            // Google also sends a name and a picture. The app has no use for them, so they are not kept.
+            mapProfileToUser: ({ email }) => ({ name: email.split('@')[0], image: undefined }),
+          },
+        }
+      : undefined,
+    account: {
+      updateAccountOnSignIn: false,
+      // An email address and a Google login with the same address are one account. `joinGoogle` is what makes that safe.
+      accountLinking: { requireLocalEmailVerified: false },
+    },
+    databaseHooks: {
+      account: {
+        create: {
+          before: async (account, ctx) => {
+            if (account.providerId === 'google' && ctx) await joinGoogle(ctx, account.userId);
+            // Tokens would let the app ask Google for more later. It never does, so it does not keep them.
+            return {
+              data: {
+                ...account,
+                accessToken: null,
+                accessTokenExpiresAt: null,
+                refreshToken: null,
+                refreshTokenExpiresAt: null,
+                idToken: null,
+              },
+            };
+          },
+        },
+      },
+    },
+    onAPIError: { errorURL: `${env.appUrl}/sign-in?google=failed` },
     user: {
       deleteUser: { enabled: true },
       validateUserInfo: ({ user, source }) => {
+        if (source.action === 'link-account' && !googleRunsMailbox(source.oauth?.profile))
+          return {
+            error: 'email_has_password',
+            errorDescription: 'This email address already has an account with a password.',
+          };
         if (source.action !== 'create-user') return;
         const allowed = env.allowedEmails;
         if (allowed.length && !allowed.includes(String(user.email).toLowerCase()))
@@ -55,14 +98,15 @@ function create(db: Db, secret: string) {
           return { error: 'details_too_long', errorDescription: 'The name or email address is too long.' };
       },
     },
-    // Not used by the app, and it would accept a name of any length
-    disabledPaths: ['/update-user'],
+    // Not used by the app. The first would accept a name of any length.
+    disabledPaths: ['/update-user', '/link-social', '/unlink-account'],
     rateLimit: {
       enabled: process.env.AUTH_RATE_LIMIT !== 'off' && process.env.NODE_ENV === 'production',
       storage: 'database',
       customRules: {
         '/sign-in/email': { window: 60, max: 10 },
         '/sign-up/email': { window: 60, max: 5 },
+        '/sign-in/social': { window: 60, max: 10 },
         '/request-password-reset': { window: 300, max: 5 },
         '/change-password': { window: 60, max: 5 },
         '/delete-user': { window: 60, max: 5 },
@@ -76,6 +120,25 @@ function create(db: Db, secret: string) {
     },
   });
 }
+
+/**
+ * Someone arrives with Google, and there is already an account with their address. Google vouches for the address, but
+ * nobody checked it when that account got its password, so a stranger may have made it and be waiting. From here on it
+ * belongs to the owner of the mailbox alone: the password and every open session end before Google is added.
+ */
+async function joinGoogle({ context: { internalAdapter } }: GenericEndpointContext, userId: string) {
+  const owner = await internalAdapter.findUserById(userId);
+  if (!owner || owner.emailVerified) return;
+  for (const { id } of await internalAdapter.findAccounts(userId)) await internalAdapter.deleteAccount(id);
+  await internalAdapter.deleteUserSessions(userId);
+}
+
+/**
+ * Whether Google itself runs the mailbox: Gmail, or a Workspace domain (`hd`). A Google account can also be made with an
+ * address from elsewhere, and Google advises asking for the password then, because that address may have changed hands.
+ */
+const googleRunsMailbox = (profile: Record<string, unknown> | undefined) =>
+  profile?.email_verified === true && (Boolean(profile.hd) || /@(gmail|googlemail)\.com$/i.test(String(profile.email)));
 
 type Auth = ReturnType<typeof create>;
 const shared = globalThis as typeof globalThis & { thaliAuth?: Promise<Auth> };

@@ -3,6 +3,8 @@ import { connection } from 'next/server';
 import { Suspense } from 'react';
 import { SignUpForm } from '../../../components/account/forms';
 import { AccountFrame } from '../../../components/account/frame';
+import { GoogleButton } from '../../../components/account/google';
+import { IfGoogle, Or } from '../../../components/account/if-google';
 import { env } from '../../../server/env';
 
 export const metadata: Metadata = {
@@ -16,6 +18,10 @@ export default function Page() {
       title="Create an account"
       intro="Your log is saved to it, so your phone and computer always show the same thing."
     >
+      <IfGoogle>
+        <GoogleButton />
+        <Or />
+      </IfGoogle>
       <SignUpForm
         note={
           <Suspense>

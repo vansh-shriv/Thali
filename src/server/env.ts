@@ -56,6 +56,12 @@ export const env = {
     const from = read('EMAIL_FROM');
     return key && from ? { key, from, url: read('RESEND_BASE_URL') ?? 'https://api.resend.com' } : null;
   },
+  /** "Continue with Google". The button only shows when both are set. */
+  get google() {
+    const clientId = read('GOOGLE_CLIENT_ID');
+    const clientSecret = read('GOOGLE_CLIENT_SECRET');
+    return clientId && clientSecret ? { clientId, clientSecret } : null;
+  },
   get ai() {
     const key = read('ANTHROPIC_API_KEY');
     return key

@@ -12,7 +12,10 @@ export default function Privacy() {
       <p>A food and weight log is personal, so this page says exactly what the app does with it.</p>
       <h2>What is stored</h2>
       <ul>
-        <li>Your email address and a scrambled form of your password that cannot be turned back into it.</li>
+        <li>
+          Your email address, and a scrambled form of your password that cannot be turned back into it. If you continue
+          with Google there is no password, only the number of your Google account.
+        </li>
         <li>
           The answers behind your plan: birth month and year, height, sex, weights, activity level and food preference.
         </li>
@@ -39,12 +42,16 @@ export default function Privacy() {
           you.
         </li>
         <li>
+          <b>Google.</b> If you continue with Google, it learns that you use Thali and tells the app your email address,
+          name and picture. The app keeps the email address and drops the rest. If you do not, Google is not involved.
+        </li>
+        <li>
           <b>Emails.</b> If this server sends password links, your address is passed to Resend, which delivers them.
         </li>
       </ul>
       <p>
-        Nothing is sold or used for advertising. There are no analytics or tracking scripts. The only cookie is the one
-        that keeps you signed in.
+        Nothing is sold or used for advertising. There are no analytics or tracking scripts. The only cookies are the
+        one that keeps you signed in and, while you sign in with Google, one that lasts five minutes.
       </p>
       <h2>Seeing and deleting your data</h2>
       <p>

@@ -28,7 +28,7 @@ Open http://localhost:3000 and create an account. Your data is saved in the `.da
 - **Eat**: a week of vegetarian meals that fit your calories, each of which you can swap.
 - **Move**: activities and two full-body workouts that remember your weights. Half of what you burn is added back.
 - **Progress**: a trend line that ignores daily noise, a forecast with a range, and a weekly check-in that adjusts your target.
-- **Yours**: sync between devices, offline use, spreadsheet and backup downloads, import, light and dark, and account deletion.
+- **Yours**: accounts with a password or Google, sync between devices, offline use, spreadsheet and backup downloads, import, light and dark, and account deletion.
 
 ## Commands
 

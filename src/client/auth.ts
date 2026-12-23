@@ -33,8 +33,15 @@ const MESSAGES: Record<string, string> = {
   PASSWORD_TOO_LONG: 'Use at most 128 characters.',
   INVALID_TOKEN: 'This link has expired or was already used. Ask for a new one.',
   TOKEN_EXPIRED: 'This link has expired. Ask for a new one.',
+  SESSION_EXPIRED: 'Sign in again first, then try once more.',
   signups_closed: 'This server only accepts invited email addresses.',
+  // From signing in with Google, which reports back through the page's address
+  access_denied: 'You did not finish signing in with Google.',
+  email_has_password: 'There is already an account with this email. Sign in with its password instead.',
 };
+
+export const googleError = (code: string | null | undefined) =>
+  MESSAGES[code ?? ''] ?? 'Signing in with Google did not work. Try again.';
 
 /** Turns an account error into a sentence for the person */
 export function authError(error: { status?: number; code?: string; message?: string } | null | undefined): string {

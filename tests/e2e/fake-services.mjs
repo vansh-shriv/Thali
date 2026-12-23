@@ -1,4 +1,4 @@
-/** Stand-ins for the three outside services, with answers in their real formats */
+/** Stand-ins for the outside services, with answers in their real formats */
 import { createServer } from 'node:http';
 
 const item = (name, unit, qty, kcal, protein) => ({
@@ -49,11 +49,13 @@ const products = {
 /** Emails sent so far. Tests read them at /inbox/<address>. */
 const sent = [];
 
-const read = async (req) => {
+const readText = async (req) => {
   let body = '';
   for await (const chunk of req) body += chunk;
-  return body ? JSON.parse(body) : null;
+  return body;
 };
+const read = async (req) => JSON.parse((await readText(req)) || 'null');
+const base64url = (text) => Buffer.from(text).toString('base64url');
 
 createServer(async (req, res) => {
   const send = (status, body) =>
@@ -65,6 +67,19 @@ createServer(async (req, res) => {
     return products[code]
       ? send(200, { status: 'success', code, product: products[code] })
       : send(404, { status: 'failure', code });
+
+  // Google hands out a code, and swaps it here for a statement of who signed in. In the tests, the code is that statement.
+  if (req.method === 'POST' && req.url === '/google/token') {
+    const form = new URLSearchParams(await readText(req));
+    const claims = Buffer.from(form.get('code'), 'base64url').toString();
+    return send(200, {
+      access_token: 'test',
+      id_token: `${base64url('{"alg":"RS256"}')}.${base64url(claims)}.signature`,
+      expires_in: 3600,
+      scope: 'openid email profile',
+      token_type: 'Bearer',
+    });
+  }
 
   if (req.method === 'POST' && req.url === '/emails') {
     sent.push(await read(req));

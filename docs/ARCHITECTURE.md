@@ -50,6 +50,7 @@ The limits that protect people are enforced on the server as well as in the form
 - Every query is filtered by the signed-in person's id, which is also part of the primary keys.
 - Sessions are signed with a key that the server makes on its first start and keeps in the database, or with `BETTER_AUTH_SECRET` if that is set.
 - Passwords are hashed by Better Auth (scrypt). Sign-in tries are limited per network address, and counted in the database so that limits hold across servers.
+- "Continue with Google" is a plain redirect: no Google script runs in the app, and the name, picture and tokens that Google offers are not stored. A Google login joins an existing account with the same address only if Google runs that mailbox. If nobody ever confirmed the address, the account's password and sessions end first (`joinGoogle` in `src/server/auth.ts`), because whoever set that password may be a stranger who was waiting for the owner.
 - A strict content security policy means no other site can run code in the page, receive data from it, or frame it.
 - Text from Claude, Open Food Facts and imported files is validated and shown as text, never as HTML.
 - Logs never contain what people send. Photos are shrunk in the browser, which removes their location, and are not stored.

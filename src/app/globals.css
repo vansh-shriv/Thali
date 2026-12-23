@@ -17,6 +17,10 @@
   --act: #1d4a37;
   --on-act: #ffffff;
   --bad: #a63d22;
+  /* Google's own colours for its button */
+  --google: #ffffff;
+  --google-line: #747775;
+  --on-google: #1f1f1f;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
@@ -32,6 +36,9 @@
     --act: #8fcfae;
     --on-act: #0f1612;
     --bad: #f0997f;
+    --google: #131314;
+    --google-line: #8e918f;
+    --on-google: #e3e3e3;
   }
 }
 :root[data-theme='dark'] {
@@ -47,6 +54,9 @@
   --act: #8fcfae;
   --on-act: #0f1612;
   --bad: #f0997f;
+  --google: #131314;
+  --google-line: #8e918f;
+  --on-google: #e3e3e3;
 }
 
 @theme inline {
@@ -62,6 +72,9 @@
   --color-act: var(--act);
   --color-on-act: var(--on-act);
   --color-bad: var(--bad);
+  --color-google: var(--google);
+  --color-google-line: var(--google-line);
+  --color-on-google: var(--on-google);
 }
 @theme {
   /* The same in both themes: the thali is a steel plate, and these sit on it or on the green */

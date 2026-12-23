@@ -40,6 +40,20 @@ export async function createAccount(context: BrowserContext, email = newEmail())
 export async function signIn(context: BrowserContext, email: string, password = PASSWORD) {
   return context.request.post('/api/auth/sign-in/email', { data: { email, password }, headers: { origin } });
 }
+/** Plays Google's sign-in page from here on: someone signs in as `email`, or presses Cancel if there is none */
+export async function googleUser(context: BrowserContext, email: string | null, claims: object = {}) {
+  await context.unroute('https://accounts.google.com/**');
+  await context.route('https://accounts.google.com/**', (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const back = new URL(asked.get('redirect_uri')!);
+    back.searchParams.set('state', asked.get('state')!);
+    if (email) {
+      const who = { sub: `google-${email}`, email, email_verified: true, name: 'Real Name', ...claims };
+      back.searchParams.set('code', Buffer.from(JSON.stringify(who)).toString('base64url'));
+    } else back.searchParams.set('error', 'access_denied');
+    return route.fulfill({ status: 302, headers: { location: back.href } });
+  });
+}
 /** The address in the newest email with this subject */
 export async function emailedLink(context: BrowserContext, to: string, subject: string) {
   let link: string | undefined;

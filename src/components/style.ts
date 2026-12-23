@@ -8,6 +8,7 @@ const TONES = {
   plain: 'text-act px-1.5',
   'plain-on-field': 'text-on-field px-1.5',
   bad: 'bg-soft text-bad px-4.5',
+  google: 'border border-google-line bg-google text-on-google px-4.5',
 } as const;
 export type ButtonTone = keyof typeof TONES;
 

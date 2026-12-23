@@ -4,20 +4,12 @@ import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactNode } from 'react';
 import { auth, authError, rememberedUser } from '../../client/auth';
 import { openFresh } from '../../client/open-fresh';
+import { parameter, useParameter } from '../../client/parameter';
 import { Button, buttonClass, ErrorText, Field } from '../ui';
 
 const MIN = 10;
 const looksLikeEmail = (v: string) => /^\S+@\S+\.\S+$/.test(v.trim());
-const parameter = (name: string) => new URLSearchParams(window.location.search).get(name);
 const link = 'font-semibold underline underline-offset-2';
-
-/** A value from the page's address. The server renders these pages without it, so it is undefined for a moment. */
-const useParameter = (name: string) =>
-  useSyncExternalStore(
-    () => () => {},
-    () => parameter(name),
-    () => undefined,
-  );
 
 /**
  * One email address for all of these pages, so that nobody types it twice on the way from "Sign in" to "Create an
@@ -111,7 +103,7 @@ const EmailField = ({ value, onValue }: { value: string; onValue: (v: string) =>
   />
 );
 
-export function SignInForm() {
+export function SignInForm({ googleHint }: { googleHint: ReactNode }) {
   const [email, setEmail] = useEmail();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<ReactNode>('');
@@ -140,7 +132,8 @@ export function SignInForm() {
     if (problem && 'code' in problem && problem.code === 'INVALID_EMAIL_OR_PASSWORD')
       return setError(
         <>
-          {message} If you are new here,{' '}
+          {message}
+          {googleHint} If you are new here,{' '}
           <Link href="/sign-up" className="underline underline-offset-2">
             create an account
           </Link>{' '}

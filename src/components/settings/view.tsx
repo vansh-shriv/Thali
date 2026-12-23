@@ -9,6 +9,7 @@ import { theme, type Theme } from '../../client/theme';
 import { downloadBackup, downloadCsv, readImport, type Import } from '../../client/transfer';
 import { num } from '../../core/format';
 import { currentWeight } from '../../core/progress';
+import { GoogleButton } from '../account/google';
 import { useApp, useData } from '../app-provider';
 import { useToast } from '../toaster';
 import { Button, ErrorText, Field, Segmented } from '../ui';
@@ -216,10 +217,25 @@ const ago = (at: number, now: number) => {
   return new Date(at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 };
 
+type Panel = 'password' | 'delete' | 'leave' | null;
+
+/** Someone who joined with Google has no password. Null until the server has answered; it is asked again with each panel. */
+function useHasPassword(panel: Panel) {
+  const [has, setHas] = useState<boolean | null>(null);
+  useEffect(() => {
+    void auth.listAccounts().then(
+      ({ data }) => data && setHas(data.some((login) => login.providerId === 'credential')),
+      () => {},
+    );
+  }, [panel]);
+  return has;
+}
+
 function Account() {
   const { store } = useApp();
   const { user, sync } = useData();
-  const [panel, setPanel] = useState<'password' | 'delete' | 'leave' | null>(null);
+  const [panel, setPanel] = useState<Panel>(null);
+  const hasPassword = useHasPassword(panel);
   const [problem, setProblem] = useState('');
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -247,7 +263,8 @@ function Account() {
       <p>
         {user ? (
           <>
-            Signed in as <b className="font-semibold wrap-anywhere">{user.email}</b>.
+            Signed in as <b className="font-semibold wrap-anywhere">{user.email}</b>
+            {hasPassword === false && ' with Google'}.
           </>
         ) : (
           'Signed in.'
@@ -264,13 +281,15 @@ function Account() {
         <Button tone="soft" onClick={() => void signOut()}>
           Sign out
         </Button>
-        <Button
-          tone="soft"
-          aria-expanded={panel === 'password'}
-          onClick={() => setPanel(panel === 'password' ? null : 'password')}
-        >
-          Change password
-        </Button>
+        {hasPassword && (
+          <Button
+            tone="soft"
+            aria-expanded={panel === 'password'}
+            onClick={() => setPanel(panel === 'password' ? null : 'password')}
+          >
+            Change password
+          </Button>
+        )}
         <Button
           tone="bad"
           aria-expanded={panel === 'delete'}
@@ -295,7 +314,7 @@ function Account() {
         </div>
       )}
       {panel === 'password' && <ChangePassword onDone={() => setPanel(null)} />}
-      {panel === 'delete' && <DeleteAccount />}
+      {panel === 'delete' && <DeleteAccount hasPassword={hasPassword !== false} />}
     </>
   );
 }
@@ -354,23 +373,39 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
   );
 }
 
-function DeleteAccount() {
+function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
   const { store } = useApp();
-  const [password, setPassword] = useState('');
+  const [proof, setProof] = useState('');
   const [error, setError] = useState('');
+  const [tooLongAgo, setTooLongAgo] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const remove = async () => {
+    if (!hasPassword && proof.trim().toLowerCase() !== 'delete') return setError('Type the word delete to confirm.');
     setBusy(true);
-    const { error: problem } = await auth.deleteUser({ password }).catch(() => ({ error: {} }));
+    const { error: problem } = await auth
+      .deleteUser(hasPassword ? { password: proof } : {})
+      .catch(() => ({ error: {} }));
     if (problem) {
       setBusy(false);
+      // Without a password to check, the server only accepts a sign-in from the last 24 hours
+      if ('code' in problem && problem.code === 'SESSION_EXPIRED') return setTooLongAgo(true);
       return setError(authError(problem));
     }
     rememberedUser.set(null);
     await store.close(true);
     openFresh('/?deleted=1');
   };
+  if (tooLongAgo)
+    return (
+      <div className="space-y-3 rounded-2xl bg-soft p-4.5">
+        <p role="alert">
+          You signed in more than a day ago. To make sure it is you, continue with Google once more, then delete your
+          account.
+        </p>
+        <GoogleButton then="settings" />
+      </div>
+    );
   return (
     <form
       className="space-y-3 rounded-2xl bg-soft p-4.5"
@@ -383,14 +418,25 @@ function DeleteAccount() {
         This deletes your account and everything you have logged, on every device. It cannot be undone, so download a
         backup first if you may want it.
       </p>
-      <Field
-        label="Your password"
-        type="password"
-        autoComplete="current-password"
-        required
-        value={password}
-        onValue={setPassword}
-      />
+      {hasPassword ? (
+        <Field
+          label="Your password"
+          type="password"
+          autoComplete="current-password"
+          required
+          value={proof}
+          onValue={setProof}
+        />
+      ) : (
+        <Field
+          label="Type delete to confirm"
+          autoComplete="off"
+          autoCapitalize="none"
+          required
+          value={proof}
+          onValue={setProof}
+        />
+      )}
       <ErrorText>{error}</ErrorText>
       <Button type="submit" tone="bad" className="border border-bad" busy={busy}>
         Delete my account and data

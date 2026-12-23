@@ -52,6 +52,22 @@ In the Claude version, use **Download my data**. In Thali, go to **Settings > Yo
 
 Add these the same way as in step 4, then redeploy. `.env.example` lists every setting.
 
+### Continue with Google
+
+Free, and it leaves fewer passwords to forget. The button shows up once both settings below exist.
+
+1. Open https://console.cloud.google.com/auth/overview, create a project and press **Get started**. Use `Thali` as the app name, choose **External** as the audience, and give your own email address for support and contact.
+2. Under **Clients**, press **Create client** and choose **Web application**. Under **Authorized redirect URIs**, add `https://your-address/api/auth/callback/google`. It has to match your address exactly.
+3. Copy the client ID and the client secret. Google shows the secret only once.
+4. Add them on Vercel as `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` for **Production**, then redeploy.
+5. Under **Audience**, press **Publish app**. Otherwise people are told that the app is still being tested.
+
+Thali only asks for an email address and basic profile, which needs no review by Google. Until you verify your brand with Google, its page shows your web address instead of the name.
+
+A Google login and an account with the same email address are one account. If the address was never confirmed by email, the old password stops working at that point, because a stranger could have typed the address in. An address that Google does not run, such as one from Yahoo, keeps using its password.
+
+Google's brand rules ask for their logo on the button. It is not included; you can download it from https://developers.google.com/identity/branding-guidelines.
+
 ### Photo estimates and the coach
 
 Set `ANTHROPIC_API_KEY` to a key from https://platform.claude.com. This is billed separately from a Claude subscription, and you buy credit first ($5 at the least, in December 2026). With the default model, Claude Haiku 5.5, an estimate should cost around a tenth of a US cent.
@@ -121,6 +137,7 @@ docker compose run --rm tools npm run password -- you@example.com
 | "This server only accepts invited email addresses" | Add the address to `ALLOWED_EMAILS` and redeploy                                                     |
 | "This request came from another site"              | The app is open at an address it does not know. Set `APP_URL`, or add the address to `EXTRA_ORIGINS` |
 | No "Photo or text" tab, no coach                   | `ANTHROPIC_API_KEY` is not set                                                                       |
+| Google says `redirect_uri_mismatch`                | The address in step 2 of "Continue with Google" is not exactly the app's address                     |
 | Estimates always fail                              | The key has no credit, or is wrong. The server's log has the reason                                  |
 | The camera does not start                          | It needs HTTPS and permission. Typing the digits always works                                        |
 | An old version keeps showing                       | Close every tab of the app and open it again                                                         |

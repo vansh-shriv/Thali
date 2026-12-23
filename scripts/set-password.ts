@@ -18,10 +18,12 @@ async function main(email: string | undefined) {
   if (!person) throw new Error(`There is no account for ${email}.`);
 
   const password = randomBytes(12).toString('base64url');
-  await db
+  const changed = await db
     .update(account)
     .set({ password: await hashPassword(password), updatedAt: new Date() })
-    .where(and(eq(account.userId, person.id), eq(account.providerId, 'credential')));
+    .where(and(eq(account.userId, person.id), eq(account.providerId, 'credential')))
+    .returning({ id: account.id });
+  if (!changed.length) throw new Error(`${email} signs in with Google, so there is no password to change.`);
   await db.delete(session).where(eq(session.userId, person.id));
   console.log(`New password for ${email}: ${password}\nSign in with it, then change it in Settings.`);
 }

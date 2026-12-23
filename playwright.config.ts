@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 3210;
@@ -5,8 +7,8 @@ const FAKES = 3211;
 const baseURL = `http://localhost:${PORT}`;
 
 /**
- * Browser tests against the production build. Claude, Open Food Facts and Resend are replaced by tests/e2e/fake-services.mjs, so
- * no keys or network are needed. Data goes to a throwaway local database, or to E2E_DATABASE_URL.
+ * Browser tests against the production build. Claude, Google, Open Food Facts and Resend are replaced by
+ * tests/e2e/fake-services.mjs, so no keys or network are needed. Data goes to a throwaway local database, or to E2E_DATABASE_URL.
  */
 export default defineConfig({
   testDir: 'tests/e2e',
@@ -52,6 +54,10 @@ export default defineConfig({
         RESEND_BASE_URL: `http://localhost:${FAKES}`,
         RESEND_API_KEY: 'test',
         EMAIL_FROM: 'Thali <thali@example.com>',
+        GOOGLE_CLIENT_ID: 'test',
+        GOOGLE_CLIENT_SECRET: 'test',
+        FAKE_SERVICES: `http://localhost:${FAKES}`,
+        NODE_OPTIONS: `--import=${pathToFileURL(path.resolve('tests/e2e/fake-google.mjs'))}`,
         AI_DAILY_LIMIT: '3',
       },
     },
