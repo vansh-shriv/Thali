@@ -68,12 +68,17 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  const phase: string = 'held';
-  if (phase === 'tune') {
-    await photos('F', ['dosa', 'poha', 'chole', 'paratha']);
-  } else {
-    await photos('G', ['chole', 'paratha']);
-    await photos('HELD', ['pavbhaji', 'samosa', 'khichdi', 'dhokla', 'gulab', 'dalchawal', 'idli1', 'vadapav']);
+  // The two unseen meals that only met a full minute
+  await photos('HELD', ['pavbhaji', 'gulab']);
+  // How much of the seeing is thanks to the thinking? Only the looking, so it costs the other model nothing.
+  tweak = (body) => {
+    if (String(body.model).startsWith('qwen')) body.reasoning_effort = 'none';
+    else throw new Error('looking only');
+  };
+  for (const n of ['chole', 'paratha', 'poha', 'dosa']) {
+    await estimateMeal({ text: '', photo: photo(n) }).catch(() => null);
+    say('   ^', n, 'without thinking');
+    await sleep(30_000);
   }
 }
 main().catch((e) => say('CRASH', e)).finally(() => say('ALL DONE'));

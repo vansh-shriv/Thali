@@ -11,12 +11,12 @@ import { AiFailure, type AiService, type Photo } from './ai-service';
 export type GroqConfig = { key: string; model: string; photoModel: string; url: string };
 
 const TIMEOUT = 20_000;
-/** Waits up to this many seconds are made here, while the person watches the scan. Longer ones are reported. */
-const SHORT_WAIT = 20;
+/** How long to queue for a place in the minute's allowance. With both models, it has to fit in the route's 90 seconds. */
+const LONGEST_QUEUE = 32_000;
 
 const LOOK = `You are the eyes of a food diary used in India. Someone who cannot see this photo will work out the calories from your words. Write one line for each separate food, bowl or drink:
 number of pieces - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - its size in centimetres: how wide, how high a mound is, how full a bowl is. A dinner plate is about 26 cm across.
-Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. Round breads are often cut: triangles and halves are parts, so say how many whole breads they add up to. Four quarters are 1. 
+Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Be brief. Count pieces one by one, also those half hidden under others. Round breads are often cut: triangles and halves are parts, so say how many whole breads they add up to. Four quarters are 1. 
 Look-alikes:
 - Beans: kidney-shaped is rajma, round is chole.
 - Yellow rice with curry leaves: whole long grains are lemon rice, broad thin flakes are poha, which also has peanuts (small, reddish-brown) and potato.
@@ -81,8 +81,8 @@ export function groq(config: GroqConfig): AiService {
 
   return {
     async answer({ system, text, photo, schema }) {
-      const seen = photo && (await twice(() => look(photo)));
-      return twice(async () => {
+      const seen = photo && (await patiently(() => look(photo)));
+      return patiently(async () => {
         const said = await ask({
           model: config.model,
           temperature: 0.2,
@@ -140,13 +140,23 @@ export function groq(config: GroqConfig): AiService {
   };
 }
 
-/** A second try helps with a garbled answer, a hiccup, or a full minute that is nearly over */
-async function twice<T>(attempt: () => Promise<T>): Promise<T> {
-  return attempt().catch(async (error: unknown) => {
-    if (!(error instanceof AiFailure) || error.waitSeconds > SHORT_WAIT) throw error;
-    await sleep(error.kind === 'unreadable' ? 0 : Math.max(1, error.waitSeconds) * 1000);
-    return attempt();
-  });
+/**
+ * Tries again after a garbled answer or a hiccup, once. When the free plan's allowance for the minute is used up, it
+ * queues for as long as Groq asks, which is what the scan on the screen is for.
+ */
+async function patiently<T>(attempt: () => Promise<T>): Promise<T> {
+  let stumbles = 0;
+  for (const started = Date.now(); ;) {
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!(error instanceof AiFailure)) throw error;
+      const wait = error.kind === 'unreadable' ? 0 : Math.max(1, error.waitSeconds) * 1000;
+      const queueing = error.kind === 'busy' && error.waitSeconds > 0;
+      if ((!queueing && ++stumbles > 1) || Date.now() - started + wait > LONGEST_QUEUE) throw error;
+      await sleep(wait);
+    }
+  }
 }
 
 /** The schema as Groq wants it: without the note about which JSON Schema version it is */
