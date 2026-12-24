@@ -88,7 +88,12 @@ export function groq(config: GroqConfig): AiService {
 
   return {
     async answer({ system, text, photo, schema }) {
-      const seen = photo && (await patiently(() => look(photo)));
+      const seen =
+        photo &&
+        (await patiently(() => look(photo)).catch((error: unknown) => {
+          if (error instanceof AiFailure) error.photosOnly = true;
+          throw error;
+        }));
       return withSpare((model) =>
         patiently(async () => {
           const said = await ask({

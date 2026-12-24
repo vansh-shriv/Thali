@@ -13,6 +13,9 @@ export interface AiService {
 
 /** Why a service gave no answer. The message is for the server's log and never holds what people sent. */
 export class AiFailure extends Error {
+  /** Only photos are affected, so it is worth describing the meal in words */
+  photosOnly = false;
+
   constructor(
     readonly kind: 'busy' | 'unreadable' | 'down',
     message: string,

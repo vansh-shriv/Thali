@@ -2,6 +2,9 @@ import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { estimateMeal } from '../src/server/ai';
 import { PHOTOS, TEXTS } from './meals';
+/** What the photo model said earlier today, so that its allowance is left to the people who use the app */
+const CANNED = JSON.parse(readFileSync('accuracy/canned.json', 'utf8')) as Record<string, string>;
+let canned = '';
 
 const say = (...a: unknown[]) => console.log('>>', ...a);
 type Body = Record<string, unknown>;
@@ -12,6 +15,8 @@ const real = globalThis.fetch;
 globalThis.fetch = async (url, init) => {
   const body = JSON.parse(String(init!.body)) as Body;
   tweak(body);
+  if (canned && String(body.model).startsWith('qwen'))
+    return new Response(JSON.stringify({ choices: [{ message: { content: canned }, finish_reason: 'stop' }] }));
   const started = Date.now();
   const response = await real(url, { ...init, body: JSON.stringify(body) });
   const head = (n: string) => response.headers.get(n);
@@ -68,11 +73,25 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  // As a visitor gets it now: the usual model first, then its spare
+  // One real photo with the new words for cut breads, as a visitor gets it
   await photos('LIVE', ['paratha']);
-  // Only the spare, so that its own quality shows
+  // The second step alone, with the spare: first the photo by itself, then with a few words
   tweak = (b) => { if (String(b.model).startsWith('openai/')) b.model = 'openai/gpt-oss-20b'; };
-  await texts('SPARE', 22000);
-  await photos('SPARE', ['paratha', 'north', 'roti-dal', 'dosa', 'dhokla', 'pavbhaji']);
+  const WORDS: Record<string, string> = {
+    paratha: '1 aloo paratha, curd', dosa: 'masala dosa', pavbhaji: 'pav bhaji with 5 pav', chole: 'chole bhature, 2 bhature',
+    'roti-dal': '2 roti, dal, bhindi', north: '1 paratha, dal, chole, aloo capsicum',
+  };
+  for (const [n, must, low, expected, high] of PHOTOS) {
+    if (!CANNED[n]) continue;
+    canned = CANNED[n];
+    for (const text of ['', WORDS[n]]) {
+      const items = await estimateMeal({ text, photo: photo(n) }).catch((e) => (say(n, 'FAILED', e.message), null));
+      if (items) {
+        const kcal = total(items, 'kcal'), names = items.map((i) => i.name).join(' | ');
+        say(`${text ? 'WORDS' : 'ALONE'} ${n}: ${kcal} kcal (expected ${expected}, ${low}-${high}) ${pct(kcal / expected - 1)} ${kcal >= low && kcal <= high ? 'OK' : 'OUT'}, found ${must.filter((m) => m.test(names)).length}/${must.length} :: ${list(items)} ::`, JSON.stringify(last));
+      }
+      await sleep(23000);
+    }
+  }
 }
 main().catch((e) => say('CRASH', e)).finally(() => say('ALL DONE'));

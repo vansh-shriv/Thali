@@ -66,7 +66,9 @@ function explain(error: unknown, who: 'estimate' | 'coach'): never {
       'ai_limit',
       coach
         ? `The coach has answered all it can for now. Try again in about ${wait}.`
-        : `Estimates are used up for now. Try again in about ${wait}, or search for the food instead.`,
+        : error.photosOnly
+          ? `Photos are used up for now. Remove the photo and describe the meal, or try again in about ${wait}.`
+          : `Estimates are used up for now. Try again in about ${wait}, or search for the food instead.`,
     );
   }
   if (error.kind === 'busy')
@@ -78,7 +80,9 @@ function explain(error: unknown, who: 'estimate' | 'coach'): never {
     'ai_down',
     coach
       ? 'The coach is not available right now. Try again later.'
-      : 'The estimator is not available right now. Search for the food instead.',
+      : error.photosOnly
+        ? 'Photos cannot be read right now. Remove the photo and describe the meal instead.'
+        : 'The estimator is not available right now. Search for the food instead.',
   );
 }
 const waiting = (seconds: number) =>
