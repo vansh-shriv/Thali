@@ -20,7 +20,8 @@ Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drink
 Look-alikes:
 - Beans: kidney-shaped is rajma, round is chole.
 - Yellow rice with curry leaves: whole long grains are lemon rice, broad thin flakes are poha, which also has peanuts (small, reddish-brown) and potato.
-- Puffed fried bread: a puri is about 10 cm wide, one of 14 cm or more is a bhatura.
+- Puffed fried bread: a puri is about 10 cm wide, one of 14 cm or more is a bhatura. Rolls that are brown on top and white and soft where torn are pav.
+- Yellow spongy squares with mustard seeds and curry leaves are dhokla.
 - Flatbread: say so if there is any sign of a filling, such as orange or green showing through. A rolled dosa hides its filling, so say nothing about it.
 Leave out water, leaves used as a plate, cutlery and garnish. If there is no food, write: No food.`;
 
@@ -60,10 +61,8 @@ export function groq(config: GroqConfig): AiService {
   const look = async (photo: Photo) => {
     const seen = await ask({
       model: config.photoModel,
-      // A little thought helps it count and tell look-alikes apart
-      reasoning_effort: 'low',
       temperature: 0.2,
-      max_completion_tokens: 2500,
+      max_completion_tokens: 800,
       messages: [
         { role: 'system', content: LOOK },
         {
