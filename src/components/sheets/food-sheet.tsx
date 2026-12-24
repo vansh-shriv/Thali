@@ -4,7 +4,7 @@ import dynamic from 'next/dynamic';
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { addServings, serving, type Serving } from '../../client/actions';
 import { messageOf, post } from '../../client/api';
-import { preparePhoto } from '../../client/photo';
+import { preparePhoto, type PreparedPhoto } from '../../client/photo';
 import { asFood, lastingId, oftenEaten, searchFoods, starterFoods } from '../../client/search';
 import type { ScannedFood } from '../../core/barcode';
 import { mealAt } from '../../core/coach';
@@ -24,6 +24,7 @@ import {
 import { useApp, useData } from '../app-provider';
 import { useToast } from '../toaster';
 import { Button, ErrorText, Field, IconButton, NumberField, PlusButton, readNumber, Segmented, Sheet } from '../ui';
+import { PhotoPicker } from './photo-picker';
 import { MealChips, NutritionFacts, QuantityPicker, useQuantity } from './quantity';
 
 // The camera code is only downloaded by people who scan
@@ -355,14 +356,32 @@ function PickedFood({
 
 function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealItem[]) => void }) {
   const [text, setText] = useState('');
-  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null);
+  const [photo, setPhoto] = useState<PreparedPhoto | 'opening' | null>(null);
   const [items, setItems] = useState<MealItem[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
-  useEffect(() => () => void (photo && URL.revokeObjectURL(photo.url)), [photo]);
 
+  // The answer comes in below the photo, which is often off the screen of a phone
+  const answer = useRef<HTMLDivElement>(null);
+  const [answers, setAnswers] = useState(0);
+  useEffect(() => {
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (answers) answer.current?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+  }, [answers]);
+
+  const addPhoto = async (picked: Blob) => {
+    setError('');
+    setItems(null);
+    setPhoto('opening');
+    try {
+      setPhoto(await preparePhoto(picked));
+    } catch (e) {
+      setPhoto(null);
+      setError((e as Error).message);
+    }
+  };
   const estimate = async () => {
     if (!text.trim() && !photo) return setError('Describe the meal or add a photo first.');
     setError('');
@@ -370,16 +389,16 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
     setBusy(true);
     const controller = (request.current = new AbortController());
     try {
-      const prepared = photo ? await preparePhoto(photo.file) : undefined;
-      const response = await post('/api/estimate', { text, photo: prepared }, controller.signal);
+      const response = await post('/api/estimate', { text, photo: photo ?? undefined }, controller.signal);
       const found = ((await response.json()) as { items: MealItem[] }).items;
       setItems(found);
       if (!found.length) setError('No food was found. Describe the meal in a few words and try again.');
     } catch (e) {
       if (controller.signal.aborted) return;
-      setError(e instanceof Error && !('code' in e) && e.message.startsWith('That file') ? e.message : messageOf(e));
+      setError(messageOf(e));
     }
     setBusy(false);
+    setAnswers((n) => n + 1);
   };
   const setQty = (index: number, qty: number) =>
     setItems(items!.map((item, i) => (i === index ? { ...item, qty } : item)).filter((item) => item.qty > 0));
@@ -387,89 +406,89 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
 
   return (
     <div className="space-y-3">
+      {photo === 'opening' ? (
+        <p role="status" className="grid min-h-26 place-items-center text-mute">
+          Opening the photo
+        </p>
+      ) : photo ? (
+        <div className="relative">
+          {/* eslint-disable-next-line @next/next/no-img-element -- a local preview that never goes through the image optimizer */}
+          <img
+            src={`data:${photo.type};base64,${photo.data}`}
+            alt="Your meal"
+            className="max-h-56 w-full rounded-2xl object-cover"
+          />
+          <IconButton
+            icon="close"
+            label="Remove photo"
+            className="absolute top-2 right-2 rounded-full bg-black/75 text-white"
+            onClick={() => setPhoto(null)}
+          />
+        </div>
+      ) : (
+        <PhotoPicker onPhoto={(picked) => void addPhoto(picked)} />
+      )}
       <div>
         <label htmlFor="estimate-text" className="mb-1.5 block text-sm font-medium">
-          What did you eat?
+          {photo ? 'Add details (optional)' : 'Or describe it'}
         </label>
         <textarea
           id="estimate-text"
           className="field-input min-h-24"
           maxLength={1500}
-          placeholder="2 roti, a katori of dal, some aloo gobi and curd"
-          data-autofocus
+          placeholder={
+            photo ? 'Cooked in 2 tsp ghee, left half the rice' : '2 roti, a katori of dal, some aloo gobi and curd'
+          }
           value={text}
           onChange={(e) => setText(e.target.value)}
         />
       </div>
-      <div className="flex items-center gap-3">
-        {photo ? (
-          <>
-            {/* eslint-disable-next-line @next/next/no-img-element -- a local preview that never goes through the image optimizer */}
-            <img src={photo.url} alt="Your meal" className="size-20 rounded-xl object-cover" />
-            <Button tone="plain" onClick={() => setPhoto(null)}>
-              Remove photo
-            </Button>
-          </>
-        ) : (
-          <label className="inline-flex min-h-11 cursor-pointer items-center rounded-[10px] bg-soft px-4.5 font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-act">
-            Add a photo
-            <input
-              type="file"
-              accept="image/*"
-              className="sr-only"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) setPhoto({ file, url: URL.createObjectURL(file) });
-                e.target.value = '';
-              }}
-            />
-          </label>
-        )}
-      </div>
-      <Button onClick={() => void estimate()} busy={busy}>
+      <Button onClick={() => void estimate()} busy={busy} disabled={photo === 'opening'}>
         {busy ? 'Estimating' : 'Estimate'}
       </Button>
       <p className="text-sm text-mute">
         Claude reads the photo and text to make an estimate. Photos hide oil and ghee, so check the amounts before you
         add them. The photo is not stored.
       </p>
-      <ErrorText>{error}</ErrorText>
-      <div aria-live="polite">
-        {items && items.length > 0 && (
-          <>
-            <ul>
-              {items.map((item, i) => (
-                <li key={`${item.name}-${i}`} className="flex flex-wrap items-center gap-2 border-t border-line py-2">
-                  <span className="min-w-0 flex-[1_1_180px] wrap-anywhere">
-                    {item.name}
-                    <span className="block text-sm leading-snug text-mute">
-                      {item.unit}, {num(item.per.kcal)} kcal each
+      <div ref={answer} className="scroll-mb-6 space-y-3">
+        <ErrorText>{error}</ErrorText>
+        <div aria-live="polite">
+          {items && items.length > 0 && (
+            <>
+              <ul>
+                {items.map((item, i) => (
+                  <li key={`${item.name}-${i}`} className="flex flex-wrap items-center gap-2 border-t border-line py-2">
+                    <span className="min-w-0 flex-[1_1_180px] wrap-anywhere">
+                      {item.name}
+                      <span className="block text-sm leading-snug text-mute">
+                        {item.unit}, {num(item.per.kcal)} kcal each
+                      </span>
                     </span>
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <IconButton
-                      icon="minus"
-                      label={`Less ${item.name}`}
-                      className="bg-soft"
-                      onClick={() => setQty(i, +(item.qty - 0.5).toFixed(2))}
-                    />
-                    <b className="min-w-9 text-center font-semibold">{num(item.qty, 2)}</b>
-                    <IconButton
-                      icon="plus"
-                      label={`More ${item.name}`}
-                      className="bg-soft"
-                      onClick={() => setQty(i, Math.min(50, +(item.qty + 0.5).toFixed(2)))}
-                    />
-                  </span>
-                </li>
-              ))}
-            </ul>
-            <p className="my-3 font-semibold">
-              {num(total.kcal)} kcal, {num(total.protein)} g protein, {num(total.fibre)} g fibre
-            </p>
-            <Button onClick={() => onAdd(items)}>Add to {target}</Button>
-          </>
-        )}
+                    <span className="flex items-center gap-1">
+                      <IconButton
+                        icon="minus"
+                        label={`Less ${item.name}`}
+                        className="bg-soft"
+                        onClick={() => setQty(i, +(item.qty - 0.5).toFixed(2))}
+                      />
+                      <b className="min-w-9 text-center font-semibold">{num(item.qty, 2)}</b>
+                      <IconButton
+                        icon="plus"
+                        label={`More ${item.name}`}
+                        className="bg-soft"
+                        onClick={() => setQty(i, Math.min(50, +(item.qty + 0.5).toFixed(2)))}
+                      />
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <p className="my-3 font-semibold">
+                {num(total.kcal)} kcal, {num(total.protein)} g protein, {num(total.fibre)} g fibre
+              </p>
+              <Button onClick={() => onAdd(items)}>Add to {target}</Button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );

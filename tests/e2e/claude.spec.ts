@@ -5,7 +5,7 @@ test('estimates a described meal, lets it be corrected, and adds it', async ({ a
   await app.getByRole('button', { name: 'Photo or text' }).click();
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
   await expect(app.getByText('Describe the meal or add a photo first.')).toBeVisible();
-  await app.getByLabel('What did you eat?').fill('2 roti and dal');
+  await app.getByLabel('Or describe it').fill('2 roti and dal');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
   await expect(app.getByText('368 kcal, 15 g protein, 12 g fibre')).toBeVisible();
   // Names from the model are shown as text, never as markup
@@ -19,21 +19,42 @@ test('estimates a described meal, lets it be corrected, and adds it', async ({ a
 test('reads a photo, and says when there is no food or the service is busy', async ({ app }) => {
   await app.getByRole('button', { name: 'Add to lunch' }).click();
   await app.getByRole('button', { name: 'Photo or text' }).click();
-  await app.getByLabel('Add a photo').setInputFiles('public/icons/icon-512.png');
+  await app.getByLabel(/^Choose/).setInputFiles('playwright.config.ts');
+  await expect(app.getByText('That photo could not be opened here.')).toBeVisible();
+  await app.getByLabel(/^Choose/).setInputFiles('public/icons/icon-512.png');
   await expect(app.getByAltText('Your meal')).toBeVisible();
+  await app.getByLabel('Add details (optional)').fill('with extra butter');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  // Below the photo, so it has to be brought onto the screen
+  await expect(app.getByRole('dialog').getByRole('button', { name: 'Add to lunch' })).toBeInViewport({ ratio: 1 });
   await expect(app.getByText('Masala dosa')).toBeVisible();
   await app.getByRole('button', { name: 'Remove photo' }).click();
-  await app.getByLabel('What did you eat?').fill('nothing');
+  await app.getByLabel('Or describe it').fill('nothing');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
   await expect(app.getByText('No food was found.')).toBeVisible();
-  await app.getByLabel('What did you eat?').fill('overloaded');
+  await app.getByLabel('Or describe it').fill('overloaded');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
   await expect(app.getByText('The estimator is busy. Try again in a minute.')).toBeVisible();
   // The test server allows three a day
-  await app.getByLabel('What did you eat?').fill('one more roti');
+  await app.getByLabel('Or describe it').fill('one more roti');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
   await expect(app.getByText('You have used today’s 3 estimates and questions.')).toBeVisible();
+});
+
+test('a phone opens its camera app or gallery, and a computer without a camera says so', async ({ app, isMobile }) => {
+  await app.getByRole('button', { name: 'Add to lunch' }).click();
+  await app.getByRole('button', { name: 'Photo or text' }).click();
+  if (isMobile) {
+    await expect(app.getByLabel('Take a photo')).toHaveAttribute('capture', 'environment');
+    await expect(app.getByLabel('Choose from gallery')).not.toHaveAttribute('capture');
+    await app.getByLabel('Take a photo').setInputFiles('public/icons/icon-512.png');
+  } else {
+    await app.getByRole('button', { name: 'Take a photo' }).click();
+    await expect(app.getByText(/No camera was found|The camera is blocked/)).toBeVisible();
+    await app.getByRole('button', { name: 'Back' }).click();
+    await app.getByLabel('Choose a photo').setInputFiles('public/icons/icon-512.png');
+  }
+  await expect(app.getByAltText('Your meal')).toBeVisible();
 });
 
 test('the coach answers with the person’s own numbers', async ({ app }) => {

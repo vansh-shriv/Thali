@@ -34,6 +34,10 @@ const ICONS = {
   eat: 'M7 3v7a2.5 2.5 0 0 1-5 0V3M4.5 12.5V21M17 3c-2.5 1.5-3.5 4.5-3.5 7.5H17m0-7.5v18',
   move: 'M7 7v10M3.5 9.5v5M17 7v10M20.5 9.5v5M7 12h10',
   progress: 'M3 6l6 6 4-3 8 9M21 12.5V18h-5.5',
+  camera:
+    'M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  picture:
+    'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16.5l5-5 4 4 2.5-2.5 5.5 5M15.5 9.5h.01',
 } as const;
 export type IconName = keyof typeof ICONS;
 

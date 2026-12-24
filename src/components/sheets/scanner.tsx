@@ -4,19 +4,18 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, call, messageOf } from '../../client/api';
 import { createDetector } from '../../client/scan';
 import { asFood } from '../../client/search';
+import { useCamera } from '../../client/use-camera';
 import { isBarcode, type ScannedFood } from '../../core/barcode';
 import type { Food } from '../../core/types';
 import { useData } from '../app-provider';
 import { Button, ErrorText, Field } from '../ui';
 
 type Props = { onFood: (food: ScannedFood) => void; onKnown: (food: Food) => void; onLabel: () => void };
-type Camera = 'starting' | 'on' | 'blocked' | 'none';
 
 /** Reads the barcode on a packet with the camera, or typed in by hand, and looks the food up */
 export function Scanner({ onFood, onKnown, onLabel }: Props) {
   const { foods } = useData();
-  const video = useRef<HTMLVideoElement>(null);
-  const [camera, setCamera] = useState<Camera>('starting');
+  const { video, camera } = useCamera();
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -46,28 +45,15 @@ export function Scanner({ onFood, onKnown, onLabel }: Props) {
   });
 
   useEffect(() => {
-    let stream: MediaStream | null = null;
+    if (camera !== 'on') return;
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     let last = '';
 
-    void (async () => {
-      if (!navigator.mediaDevices?.getUserMedia) return setCamera('none');
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: 'environment', width: { ideal: 1280 } },
-        });
-      } catch (e) {
-        return setCamera(e instanceof DOMException && e.name === 'NotAllowedError' ? 'blocked' : 'none');
-      }
-      const element = video.current;
-      if (stopped || !element) return stream.getTracks().forEach((t) => t.stop());
-      element.srcObject = stream;
-      await element.play().catch(() => {});
-      setCamera('on');
-      const detector = await createDetector();
+    void createDetector().then((detector) => {
       const look = async () => {
-        if (stopped) return;
+        const element = video.current;
+        if (stopped || !element) return;
         const [found] =
           element.readyState >= 2 && !latest.current.busy ? await detector.detect(element).catch(() => []) : [];
         if (stopped) return;
@@ -81,14 +67,13 @@ export function Scanner({ onFood, onKnown, onLabel }: Props) {
         timer = setTimeout(look, 200);
       };
       void look();
-    })();
+    });
 
     return () => {
       stopped = true;
       clearTimeout(timer);
-      stream?.getTracks().forEach((t) => t.stop());
     };
-  }, []);
+  }, [camera, video]);
 
   return (
     <div className="space-y-3">
