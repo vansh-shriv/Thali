@@ -70,7 +70,7 @@ async function main() {
   if (!process.env.GROQ_API_KEY) return;
   const phase: string = 'tune';
   if (phase === 'tune') {
-    await photos('E', ['dosa', 'poha', 'chole', 'paratha', 'roti-dal']);
+    await photos('F', ['dosa', 'poha', 'chole', 'paratha']);
   } else {
     await photos('HELD', ['pavbhaji', 'samosa', 'khichdi', 'dhokla', 'gulab', 'dalchawal', 'idli1', 'vadapav']);
   }
