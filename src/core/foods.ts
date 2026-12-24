@@ -87,7 +87,7 @@ export const FOODS: Food[] = [
   food('milklow', 'Milk, double toned', '250 ml glass', 250, [116, 8.3, 12.5, 3.8, 0, 0, 2.4, 112, 0.2, 305, 1], 'skimmed doodh'),
   food('buttermilk', 'Buttermilk, salted', '200 ml glass', 200, [40, 2, 3, 2, 0, 0, 1.2, 300, 0.1, 75, 0.2], 'chaas mattha'),
   food('lassi', 'Sweet lassi', '250 ml glass', 250, [220, 6, 34, 6.5, 0, 22, 4, 70, 0.2, 200, 0.6]),
-  food('raita', 'Veg raita', 'katori', 150, [90, 4.5, 8, 4.5, 0.8, 0, 2.7, 260, 0.4, 155, 0.4], 'boondi'),
+  food('raita', 'Veg raita', 'katori', 150, [90, 4.5, 8, 4.5, 0.8, 0, 2.7, 260, 0.4, 155, 0.4], 'cucumber onion'),
   food('cheese', 'Cheese slice', 'slice', 20, [60, 3.6, 0.8, 4.8, 0, 0, 3, 240, 0.1, 120, 0.2], 'amul'),
   food('whey', 'Whey protein', '30 g scoop', 30, [120, 24, 3, 1.5, 0, 0, 0.8, 60, 0.4, 140, 0.6], 'shake supplement'),
   food('egg', 'Boiled egg', 'egg', 50, [76, 6.3, 0.6, 5.3, 0, 0, 1.6, 62, 0.9, 25, 0.55], 'anda'),
@@ -260,6 +260,12 @@ export const FOODS: Food[] = [
   food('energydrink', 'Energy drink', '250 ml can', 250, [112, 0, 28, 0, 0, 27, 0, 200, 0, 5, 0]),
   food('aampanna', 'Aam panna', 'glass', 250, [90, 0.4, 22, 0.1, 0.6, 18, 0, 300, 0.4, 14, 0], 'mango drink'),
   food('jaljeera', 'Jaljeera', 'glass', 250, [25, 0.5, 5.5, 0.1, 0.5, 3, 0, 420, 0.6, 12, 0], 'drink'),
+  food('bhatura', 'Bhatura', 'bhatura', 90, [290, 6.5, 38, 12.5, 1.5, 0.5, 2.2, 300, 1.8, 30, 0], 'bhature chole fried bread'),
+  food('kulcha', 'Stuffed kulcha', 'kulcha', 130, [340, 9, 52, 10.5, 3, 1, 4, 480, 2.2, 55, 0.1], 'amritsari aloo'),
+  food('pav', 'Pav', 'pav', 40, [115, 3.4, 21.5, 1.6, 0.9, 1.5, 0.4, 190, 0.9, 30, 0], 'bun bread roll ladi'),
+  food('batatavada', 'Batata vada', 'vada', 60, [145, 3, 16.5, 7.5, 2, 0, 1, 260, 0.9, 14, 0], 'aloo bonda potato'),
+  food('boondiraita', 'Boondi raita', 'katori', 150, [135, 5, 11, 7.8, 0.8, 0, 3.2, 330, 0.5, 150, 0.4], 'curd'),
+  food('tamarindchutney', 'Tamarind chutney', '2 tbsp', 30, [60, 0.3, 14.5, 0.1, 0.6, 11, 0, 140, 0.5, 12, 0], 'imli meethi sweet red'),
 ];
 
 export const FOOD: Record<string, Food> = Object.fromEntries(FOODS.map((f) => [f.id, f]));

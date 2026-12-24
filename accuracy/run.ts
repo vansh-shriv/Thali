@@ -68,10 +68,11 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  const phase: string = 'tune';
+  const phase: string = 'held';
   if (phase === 'tune') {
     await photos('F', ['dosa', 'poha', 'chole', 'paratha']);
   } else {
+    await photos('G', ['chole', 'paratha']);
     await photos('HELD', ['pavbhaji', 'samosa', 'khichdi', 'dhokla', 'gulab', 'dalchawal', 'idli1', 'vadapav']);
   }
 }

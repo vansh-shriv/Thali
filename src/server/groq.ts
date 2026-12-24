@@ -16,7 +16,7 @@ const SHORT_WAIT = 20;
 
 const LOOK = `You are the eyes of a food diary used in India. Someone who cannot see this photo will work out the calories from your words. Write one line for each separate food, bowl or drink:
 number of pieces - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - its size in centimetres: how wide, how high a mound is, how full a bowl is. A dinner plate is about 26 cm across.
-Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. A dosa, paratha or naan that was cut up is one. 
+Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. Round breads are often cut: triangles and halves are parts, so say how many whole breads they add up to. Four quarters are 1. 
 Look-alikes:
 - Beans: kidney-shaped is rajma, round is chole.
 - Yellow rice with curry leaves: whole long grains are lemon rice, broad thin flakes are poha, which also has peanuts (small, reddish-brown) and potato.
@@ -85,8 +85,6 @@ export function groq(config: GroqConfig): AiService {
       return twice(async () => {
         const said = await ask({
           model: config.model,
-          // Sizes have to be turned into amounts
-          ...(seen && { reasoning_effort: 'medium' }),
           temperature: 0.2,
           max_completion_tokens: 3000,
           messages: [
