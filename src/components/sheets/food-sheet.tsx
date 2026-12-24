@@ -466,9 +466,7 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
             className="field-input block min-h-24"
             maxLength={1500}
             readOnly={busy}
-            placeholder={
-              photo ? 'Pav bhaji with 3 pav, extra butter' : '2 roti, a katori of dal, some aloo gobi and curd'
-            }
+            placeholder={photo ? '2 aloo paratha, 1 katori curd' : '2 roti, a katori of dal, some aloo gobi and curd'}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />

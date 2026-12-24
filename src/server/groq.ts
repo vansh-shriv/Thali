@@ -83,7 +83,7 @@ export function groq(config: GroqConfig): AiService {
       ],
     });
     if (!seen.trim()) throw new AiFailure('unreadable', `Groq ${config.photoModel}: nothing was said about the photo`);
-    return seen.trim();
+    return wholeBreads(seen.trim());
   };
 
   return {
@@ -173,6 +173,24 @@ async function patiently<T>(attempt: () => Promise<T>): Promise<T> {
       await sleep(wait);
     }
   }
+}
+
+/**
+ * A stuffed paratha is served in 4 triangles. Both models kept counting them as 4 parathas, whatever the instructions
+ * said, so the words from the photo are put right before the second model reads them.
+ */
+export function wholeBreads(seen: string) {
+  return seen
+    .split('\n')
+    .map((line) => {
+      const says = (...words: RegExp[]) => words.every((word) => word.test(line));
+      if (!says(/triang/i, /paratha|parantha|flatbread|kulcha/i, /stuffed|filling/i) || says(/cut into/i)) return line;
+      // The number that counts the pieces, not one that numbers the line or gives a size
+      return line.replace(/\d+(?=\s+(?:\w+\s+){0,2}(?:pieces?|triang))/i, (n) =>
+        +n >= 4 ? `${+n / 4} whole, cut into ${n}` : n,
+      );
+    })
+    .join('\n');
 }
 
 /** The schema as Groq wants it: without the note about which JSON Schema version it is */

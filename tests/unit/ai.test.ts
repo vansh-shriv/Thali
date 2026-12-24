@@ -4,6 +4,7 @@ import { recordSchemas } from '@/core/records';
 import { askCoach, estimateMeal, spendAi } from '@/server/ai';
 import type { Db } from '@/server/db';
 import { env } from '@/server/env';
+import { wholeBreads } from '@/server/groq';
 import { READ_MEAL, toMealItems } from '@/server/meal-reader';
 import { aiUsage } from '@/server/schema';
 import { addUser, testDb } from '../helpers/db';
@@ -57,12 +58,29 @@ describe('what the model read', () => {
   it('forgives a shortened name, and drops one that means nothing', () => {
     expect(read([{ name: 'roti', qty: 2 }])).toMatchObject([{ foodId: 'roti', qty: 2 }]);
     expect(read([{ name: 'Samosa (large)', qty: 1 }])).toMatchObject([{ foodId: 'samosa' }]);
+    expect(read([{ name: 'rolled dosa', qty: 1 }])).toMatchObject([{ foodId: 'dosa' }]);
+    expect(read([{ name: 'thick moong dal', qty: 1 }])).toMatchObject([{ name: expect.stringMatching(/moong/i) }]);
     expect(
       read([
         { name: 'Moon rock', qty: 1 },
         { name: ' ', qty: 1 },
       ]),
     ).toEqual([]);
+  });
+
+  it('notices when grams were given instead of a count', () => {
+    expect(
+      read(
+        [
+          { name: 'Pav bhaji', qty: 300 },
+          { name: 'Rice, cooked', qty: 200 },
+          { name: 'Dhokla', qty: 100 },
+          { name: 'Almonds', qty: 25 },
+          { name: 'Idli', qty: 12 },
+        ],
+        [{ ...guess, unit: 'plate', grams: 250, kcal: 400, qty: 250 }],
+      ).map((item) => item.qty),
+    ).toEqual([1, 1.33, 1, 2.5, 12, 1]);
   });
 
   it('turns any answer into food the database accepts', () => {
@@ -229,6 +247,27 @@ describe('Groq', () => {
     const words = (match.body as unknown as { messages: { content: string }[] }).messages[1].content;
     expect(words).toContain('What I ate: with ghee');
     expect(words).toContain('2 - flat dry discs - roti');
+  });
+
+  it('counts the four pieces of a cut paratha as one', () => {
+    // What the photo model said about a real photo, asked in two ways
+    expect(
+      wholeBreads(
+        '4 triangular pieces - golden-brown flatbread with dark charred spots, orange filling visible at the torn edges - stuffed paratha - each piece is about 10 cm wide\n1 small black bowl - yogurt raita',
+      ),
+    ).toMatch(/^1 whole, cut into 4 triangular pieces - .*\n1 small black bowl - yogurt raita$/);
+    expect(
+      wholeBreads('1. 8 pieces - triangular flatbreads with orange filling - stuffed parathas (likely aloo or paneer)'),
+    ).toBe(
+      '1. 2 whole, cut into 8 pieces - triangular flatbreads with orange filling - stuffed parathas (likely aloo or paneer)',
+    );
+    for (const line of [
+      '4 pieces - triangular, golden-brown fried pastries with potato filling - samosas',
+      '4 pieces - thin flatbread folded into triangles - roti',
+      '1 triangular flatbread with a green filling - stuffed paratha',
+      '1 stuffed paratha cut into 4 triangles',
+    ])
+      expect(wholeBreads(line)).toBe(line);
   });
 
   it('needs only the second model for a described meal', async () => {

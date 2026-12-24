@@ -80,8 +80,22 @@ function find(name: string): Food | undefined {
   return (
     known.find((k) => k.name === wanted) ??
     known.find((k) => k.name.startsWith(`${wanted} `)) ??
-    known.find((k) => wanted.startsWith(`${k.name} `))
+    known.find((k) => wanted.startsWith(`${k.name} `)) ??
+    closest(wanted.split(' '))
   )?.food;
+}
+/** For a name of the model's own, such as "rolled dosa": some dosa is easier to put right than one that is missing */
+function closest(words: string[]) {
+  const shared = (k: { name: string }) => k.name.split(' ').filter((word) => words.includes(word)).length;
+  return known
+    .filter((k) => k.name.split(' ').includes(words.at(-1)!))
+    .reduce<(typeof known)[number] | undefined>((best, k) => (best && shared(best) >= shared(k) ? best : k), undefined);
+}
+
+/** A model now and then answers in grams where it should count: 300 plates of 300 g each are one plate */
+function count(qty: number, grams: number, kcal: number) {
+  const absurd = qty >= 20 && (qty * grams > 1500 || qty * kcal > 2000);
+  return absurd && grams > 0 ? qty / grams : qty;
 }
 
 const within = (n: number, max: number, digits = 2) =>
@@ -93,7 +107,9 @@ export function toMealItems(read: z.infer<typeof mealRead>): MealItem[] {
     const food = find(name);
     if (!food) return [];
     const { id, unit, grams, per } = food;
-    return [{ name: food.name, unit, grams, qty: within(qty / countable(food).per, 50) || 1, per, foodId: id }];
+    const one = countable(food);
+    const units = count(qty, one.grams, per.kcal / one.per) / one.per;
+    return [{ name: food.name, unit, grams, qty: within(units, 50) || 1, per, foodId: id }];
   });
   const other = read.other.flatMap((i) => {
     const name = i.name.trim().slice(0, 120);
@@ -112,7 +128,8 @@ export function toMealItems(read: z.infer<typeof mealRead>): MealItem[] {
       b12: within(i.vitamin_b12_mcg, 100),
     };
     const unit = i.unit.trim().slice(0, 40) || 'serving';
-    return [{ name, unit, grams: within(i.grams, 5000), qty: within(i.qty, 50) || 1, per, foodId: null }];
+    const qty = within(count(i.qty, i.grams, i.kcal), 50) || 1;
+    return [{ name, unit, grams: within(i.grams, 5000), qty, per, foodId: null }];
   });
   return [...listed, ...other].slice(0, 20);
 }
