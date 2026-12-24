@@ -93,45 +93,35 @@ createServer(async (req, res) => {
     );
   }
 
-  if (req.method === 'POST' && req.url === '/v1/messages') {
+  // Groq, in the format it shares with OpenAI
+  if (req.method === 'POST' && req.url === '/openai/v1/chat/completions') {
     const body = await read(req);
     const content = body.messages.at(-1).content;
     const text = typeof content === 'string' ? content : content.map((c) => c.text ?? '').join(' ');
-    const message = (blocks) => ({
-      id: 'msg_test',
-      type: 'message',
-      role: 'assistant',
-      model: body.model,
-      content: blocks,
-      stop_reason: 'end_turn',
-      stop_sequence: null,
-      usage: { input_tokens: 1, output_tokens: 1 },
-    });
     if (text.includes('overloaded'))
-      return send(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+      return send(503, { error: { message: 'Service Unavailable', type: 'service_unavailable' } });
     if (!body.stream) {
-      const photo =
-        Array.isArray(content) && content.some((c) => c.type === 'image' && c.source.media_type === 'image/jpeg');
-      const items = text.includes('nothing')
-        ? []
-        : photo
-          ? [item('Masala dosa', 'dosa', 1, 300, 6.5)]
-          : [item('Roti', 'roti', 2, 110, 3.6), item('<b>Dal</b> tadka', 'katori', 1, 148, 7.5)];
-      return send(200, message([{ type: 'text', text: JSON.stringify({ items }) }]));
+      const reply = (words) =>
+        send(200, { choices: [{ index: 0, message: { role: 'assistant', content: words }, finish_reason: 'stop' }] });
+      // One model says what is in the photo, and the other turns those words into food
+      if (Array.isArray(content) && content.some((c) => c.image_url?.url.startsWith('data:image/jpeg;base64,')))
+        return reply('1 - large rolled golden crepe - masala dosa - as long as the plate');
+      const answer = text.includes('nothing')
+        ? { listed: [], other: [] }
+        : text.includes('rolled golden crepe')
+          ? { listed: [{ name: 'Masala dosa', qty: 1 }], other: [] }
+          : { listed: [{ name: 'Roti, plain', qty: 2 }], other: [item('<b>Dal</b> tadka', 'katori', 1, 148, 7.5)] };
+      return reply(JSON.stringify(answer));
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-    const event = (type, data) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
-    const kcal = /"kcal":(\d+)/.exec(typeof body.system === 'string' ? body.system : '')?.[1];
-    event('message_start', { message: { ...message([]), stop_reason: null } });
-    event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-    for (const part of ['Have dal, two roti ', `and curd. Your plan is ${kcal} kcal.`]) {
-      event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: part } });
+    const kcal = /"kcal":(\d+)/.exec(body.messages[0].content)?.[1];
+    for (const words of ['Have dal, two roti ', `and curd. Your plan is ${kcal} kcal.`]) {
+      res.write(
+        `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: words }, finish_reason: null }] })}\n\n`,
+      );
       await new Promise((r) => setTimeout(r, 50));
     }
-    event('content_block_stop', { index: 0 });
-    event('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } });
-    event('message_stop', {});
-    return res.end();
+    return res.end('data: [DONE]\n\n');
   }
   send(404, {});
 }).listen(Number(process.env.PORT));

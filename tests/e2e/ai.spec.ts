@@ -7,7 +7,7 @@ test('estimates a described meal, lets it be corrected, and adds it', async ({ a
   await expect(app.getByText('Describe the meal or add a photo first.')).toBeVisible();
   await app.getByLabel('Or describe it').fill('2 roti and dal');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
-  await expect(app.getByText('368 kcal, 15 g protein, 12 g fibre')).toBeVisible();
+  await expect(app.getByText('368 kcal, 15 g protein, 10 g fibre')).toBeVisible();
   // Names from the model are shown as text, never as markup
   await expect(app.getByText('<b>Dal</b> tadka', { exact: false })).toBeVisible();
   await app.getByRole('button', { name: 'More Roti' }).click();
@@ -25,9 +25,13 @@ test('reads a photo, and says when there is no food or the service is busy', asy
   await expect(app.getByAltText('Your meal')).toBeVisible();
   await app.getByLabel('Add details (optional)').fill('with extra butter');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();
+  // The scan plays over the photo, and is gone once the answer is there
+  await expect(app.locator('.scan canvas').first()).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Remove photo' })).toHaveCount(0);
   // Below the photo, so it has to be brought onto the screen
   await expect(app.getByRole('dialog').getByRole('button', { name: 'Add to lunch' })).toBeInViewport({ ratio: 1 });
   await expect(app.getByText('Masala dosa')).toBeVisible();
+  await expect(app.locator('.scan')).toHaveCount(0);
   await app.getByRole('button', { name: 'Remove photo' }).click();
   await app.getByLabel('Or describe it').fill('nothing');
   await app.getByRole('button', { name: 'Estimate', exact: true }).click();

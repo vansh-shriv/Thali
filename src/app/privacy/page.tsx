@@ -1,5 +1,8 @@
 import type { Metadata } from 'next';
+import { connection } from 'next/server';
+import { Suspense } from 'react';
 import { DocumentPage } from '../../components/document-page';
+import { env } from '../../server/env';
 
 export const metadata: Metadata = {
   title: 'Privacy',
@@ -8,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function Privacy() {
   return (
-    <DocumentPage title="Privacy" updated="23 December 2026">
+    <DocumentPage title="Privacy" updated="24 December 2026">
       <p>A food and weight log is personal, so this page says exactly what the app does with it.</p>
       <h2>What is stored</h2>
       <ul>
@@ -31,12 +34,9 @@ export default function Privacy() {
       </p>
       <h2>What leaves the app</h2>
       <ul>
-        <li>
-          <b>Photo and text estimates, and the coach.</b> If you use them, the photo or text goes to Anthropic, the
-          company behind the Claude AI model. For the coach this includes your age, sex, height, weight, targets, and
-          today’s food and exercise. Your email address is not sent. Photos are shrunk first, which removes location
-          details, and the app does not keep them.
-        </li>
+        <Suspense fallback={<Estimates service={env.ai?.service} />}>
+          <AskServer />
+        </Suspense>
         <li>
           <b>Barcodes.</b> The number on the packet is sent to Open Food Facts from our server, without anything about
           you.
@@ -59,5 +59,27 @@ export default function Privacy() {
         from the database straight away. The hosting company may keep database backups for a limited time after that.
       </p>
     </DocumentPage>
+  );
+}
+
+/** Vercel knows the AI service when it builds the page. A Docker image is built without settings, so there the running server says. */
+async function AskServer() {
+  await connection();
+  return <Estimates service={env.ai?.service} />;
+}
+
+function Estimates({ service }: { service: 'groq' | 'claude' | undefined }) {
+  if (!service) return null;
+  return (
+    <li>
+      <b>Photo and text estimates, and the coach.</b> If you use them, the photo or text goes to{' '}
+      {service === 'groq'
+        ? 'Groq, an American company that runs AI models'
+        : 'Anthropic, the company behind the Claude AI model'}
+      . For the coach this includes your age, sex, height, weight, targets, and today’s food and exercise. Your email
+      address is not sent. Photos are shrunk first, which removes location details, and the app does not keep them.
+      {service === 'groq' &&
+        ' Groq says that it does not keep them either, except for up to 30 days when it looks into a fault or misuse, and that it does not train AI with them.'}
+    </li>
   );
 }

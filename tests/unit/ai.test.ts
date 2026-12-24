@@ -1,52 +1,68 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FOOD, FOODS } from '@/core/foods';
 import { recordSchemas } from '@/core/records';
-import { cleanEstimate, spendAi } from '@/server/ai';
+import { askCoach, estimateMeal, spendAi } from '@/server/ai';
 import type { Db } from '@/server/db';
+import { env } from '@/server/env';
+import { READ_MEAL, toMealItems } from '@/server/meal-reader';
 import { aiUsage } from '@/server/schema';
 import { addUser, testDb } from '../helpers/db';
 
 const guess = {
-  name: 'Roti',
-  unit: 'roti',
-  grams: 40,
+  name: 'Bhatura',
+  unit: 'piece',
+  grams: 90,
   qty: 2,
-  kcal: 110,
-  protein_g: 3.6,
-  carbs_g: 22,
-  fat_g: 0.8,
-  fibre_g: 3.2,
+  kcal: 290,
+  protein_g: 6,
+  carbs_g: 38,
+  fat_g: 12.5,
+  fibre_g: 1.4,
   added_sugar_g: 0,
-  saturated_fat_g: 0.1,
-  sodium_mg: 60,
-  iron_mg: 1.4,
-  calcium_mg: 14,
+  saturated_fat_g: 2,
+  sodium_mg: 260,
+  iron_mg: 1.6,
+  calcium_mg: 30,
   vitamin_b12_mcg: 0,
 };
 
-describe('estimates from the model', () => {
-  it('passes a sensible answer through', () => {
-    expect(cleanEstimate({ items: [guess] })).toEqual([
-      {
-        name: 'Roti',
-        unit: 'roti',
-        grams: 40,
-        qty: 2,
-        foodId: null,
-        per: {
-          kcal: 110,
-          protein: 3.6,
-          carbs: 22,
-          fat: 0.8,
-          fibre: 3.2,
-          sugar: 0,
-          satFat: 0.1,
-          sodium: 60,
-          iron: 1.4,
-          calcium: 14,
-          b12: 0,
-        },
-      },
+describe('what the model read', () => {
+  const read = (listed: { name: string; qty: number }[], other: (typeof guess)[] = []) =>
+    toMealItems({ listed, other });
+
+  it('takes the values of a known food from Thali’s own list', () => {
+    expect(read([{ name: 'Idli', qty: 3 }])).toEqual([
+      { name: 'Idli', unit: 'idli', grams: 50, qty: 3, per: FOOD.idli.per, foodId: 'idli' },
     ]);
+  });
+
+  it('counts single pieces of foods that Thali keeps in pairs or handfuls', () => {
+    expect(READ_MEAL).toMatch(/\(piece, 50 g\)[^\n]*Dhokla/);
+    expect(read([{ name: 'Dhokla', qty: 5 }])).toMatchObject([{ unit: '2 pieces', qty: 2.5 }]);
+    expect(READ_MEAL).toContain('Almonds [1.2 g]');
+    expect(read([{ name: 'Almonds', qty: 5 }])).toMatchObject([{ unit: '10 almonds', qty: 0.5 }]);
+    expect(read([{ name: 'Paneer', qty: 2 }])).toMatchObject([{ unit: '50 g', qty: 2 }]);
+  });
+
+  it('offers every food once, and finds each by the name it was offered under', () => {
+    for (const food of FOODS) {
+      const offered = READ_MEAL.split(/[;\n]|(?<=\)) /).filter(
+        (part) => part.replace(/ \[.*\]/, '').trim() === food.name,
+      );
+      expect(offered, food.name).toHaveLength(1);
+      expect(read([{ name: offered[0], qty: 1 }])[0]).toMatchObject({ foodId: food.id });
+    }
+  });
+
+  it('forgives a shortened name, and drops one that means nothing', () => {
+    expect(read([{ name: 'roti', qty: 2 }])).toMatchObject([{ foodId: 'roti', qty: 2 }]);
+    expect(read([{ name: 'Samosa (large)', qty: 1 }])).toMatchObject([{ foodId: 'samosa' }]);
+    expect(
+      read([
+        { name: 'Moon rock', qty: 1 },
+        { name: ' ', qty: 1 },
+      ]),
+    ).toEqual([]);
   });
 
   it('turns any answer into food the database accepts', () => {
@@ -68,9 +84,18 @@ describe('estimates from the model', () => {
       calcium_mg: 1e9,
       vitamin_b12_mcg: 1e9,
     };
-    const items = cleanEstimate({ items: [wild, { ...guess, name: '  ' }, ...Array(40).fill(guess)] });
-    expect(items).toHaveLength(19);
-    expect(items[0]).toMatchObject({ unit: 'serving', qty: 1, per: { protein: 0, carbs: 0 } });
+    const items = read(
+      [
+        { name: 'Idli', qty: 1e9 },
+        { name: 'Naan', qty: NaN },
+      ],
+      [wild, { ...guess, name: '  ' }, ...Array(40).fill(guess)],
+    );
+    expect(items).toHaveLength(20);
+    expect(items[0]).toMatchObject({ foodId: 'idli', qty: 50 });
+    expect(items[1]).toMatchObject({ foodId: 'naan', qty: 1 });
+    expect(items[2]).toMatchObject({ unit: 'serving', qty: 1, per: { protein: 0, carbs: 0 } });
+    expect(items[3]).toMatchObject({ name: 'Bhatura', qty: 2, foodId: null, per: { kcal: 290, satFat: 2 } });
     for (const item of items) {
       const entry = { ...item, date: '2026-12-23', meal: 'lunch', loggedAt: 1 };
       expect(recordSchemas.entry.safeParse(entry).error).toBeUndefined();
@@ -114,6 +139,244 @@ describe('daily allowance', () => {
 
   it('is off without a key', async () => {
     vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('GROQ_API_KEY', '');
     await expect(spendAi(db, await addUser(db))).rejects.toMatchObject({ status: 503, code: 'ai_off' });
+  });
+});
+
+const photo = { type: 'image/jpeg' as const, data: 'AAAA' };
+/** Plays the service: answers in order, and keeps what was asked */
+function play(...answers: (Response | Error)[]) {
+  const asked: { url: string; key: string | null; body: Record<string, never> }[] = [];
+  vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit) => {
+    const headers = new Headers(init.headers);
+    asked.push({
+      url: String(url),
+      key: headers.get('authorization') ?? headers.get('x-api-key'),
+      body: JSON.parse(String(init.body)),
+    });
+    const answer = answers.shift() ?? new Error('nothing left to say');
+    if (answer instanceof Error) throw answer;
+    return answer;
+  });
+  return asked;
+}
+const says = (content: unknown) =>
+  Response.json({ choices: [{ message: { role: 'assistant', content }, finish_reason: 'stop' }] });
+const refuses = (status: number, message: string, headers = {}, code = 'test') =>
+  Response.json({ error: { message, type: 'test', code } }, { status, headers });
+const lines = (...parts: string[]) =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        for (const part of parts) controller.enqueue(new TextEncoder().encode(part));
+        controller.close();
+      },
+    }),
+    { headers: { 'Content-Type': 'text/event-stream' } },
+  );
+const readAll = async (stream: ReadableStream<Uint8Array>) => new Response(stream).text();
+const never = new AbortController().signal;
+
+describe('which service answers', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it('uses the one with a key, and Claude if both have one', () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('GROQ_API_KEY', '');
+    expect(env.ai).toBeNull();
+    vi.stubEnv('GROQ_API_KEY', 'g');
+    expect(env.ai).toMatchObject({ service: 'groq', key: 'g', photoModel: 'qwen/qwen3.8-27b', dailyLimit: 20 });
+    vi.stubEnv('ANTHROPIC_API_KEY', 'c');
+    expect(env.ai).toMatchObject({ service: 'claude', key: 'c', photoModel: 'claude-haiku-5-5', dailyLimit: 40 });
+  });
+});
+
+describe('Groq', () => {
+  let log: string[];
+  beforeEach(() => {
+    vi.stubEnv('ANTHROPIC_API_KEY', '');
+    vi.stubEnv('GROQ_API_KEY', 'test-key');
+    log = [];
+    vi.spyOn(console, 'error').mockImplementation((...words) => void log.push(words.join(' ')));
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const good = () => says(JSON.stringify({ listed: [{ name: 'Roti, plain', qty: 2 }], other: [] }));
+
+  it('has one model look at the photo, and the other match what it saw to the food list', async () => {
+    const asked = play(says('2 - flat dry discs - roti - palm-sized'), good());
+    expect(await estimateMeal({ text: 'with ghee', photo })).toMatchObject([{ foodId: 'roti', qty: 2 }]);
+    const [look, match] = asked;
+    expect(look).toMatchObject({
+      url: 'https://api.groq.com/openai/v1/chat/completions',
+      key: 'Bearer test-key',
+      body: {
+        model: 'qwen/qwen3.8-27b',
+        messages: [
+          { role: 'system' },
+          { content: [{ type: 'text' }, { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }] },
+        ],
+      },
+    });
+    expect(match.body).toMatchObject({
+      model: 'openai/gpt-oss-120b',
+      messages: [{ content: READ_MEAL }, { role: 'user' }],
+      response_format: { type: 'json_schema' },
+    });
+    const words = (match.body as unknown as { messages: { content: string }[] }).messages[1].content;
+    expect(words).toContain('What I ate: with ghee');
+    expect(words).toContain('2 - flat dry discs - roti');
+  });
+
+  it('needs only the second model for a described meal', async () => {
+    const asked = play(good());
+    await estimateMeal({ text: '2 roti' });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].body).toMatchObject({
+      model: 'openai/gpt-oss-120b',
+      messages: [{}, { content: 'What I ate: 2 roti' }],
+    });
+  });
+
+  it('queues while the minute is full, and says how long a full allowance takes', async () => {
+    const full = () => refuses(429, 'tokens per minute', { 'retry-after': '1' });
+    const asked = play(full(), full(), good());
+    expect(await estimateMeal({ text: '2 roti' })).toHaveLength(1);
+    expect(asked).toHaveLength(3);
+    const spent = (seconds: string) => refuses(429, 'tokens per day', { 'retry-after': seconds });
+    play(spent('3000'), spent('700'));
+    await expect(estimateMeal({ text: '2 roti' })).rejects.toMatchObject({
+      status: 429,
+      message: expect.stringContaining('in about 12 minutes, or search for the food'),
+    });
+    play(spent('3000'), spent('20000'));
+    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({
+      message: 'The coach has answered all it can for now. Try again in about 6 hours.',
+    });
+    play(spent('40'), spent('40'));
+    await expect(estimateMeal({ text: '2 roti' })).rejects.toMatchObject({ status: 503, code: 'ai_busy' });
+    // A service that is down without saying for how long gets one more try
+    const down = play(...Array.from({ length: 5 }, () => refuses(503, 'Service Unavailable')));
+    await expect(estimateMeal({ text: '2 roti' })).rejects.toMatchObject({ status: 503, code: 'ai_busy' });
+    expect(down).toHaveLength(4);
+  });
+
+  it('turns to a spare model when the day of the usual one is over', async () => {
+    const spent = () => refuses(429, 'tokens per day', { 'retry-after': '3000' });
+    const asked = play(spent(), good());
+    expect(await estimateMeal({ text: '2 roti' })).toHaveLength(1);
+    const talk = play(spent(), lines('data: {"choices":[{"delta":{"content":"Curd"}}]}\n\n'));
+    expect(await readAll(await askCoach('', [{ role: 'user', content: 'Hi' }], never))).toBe('Curd');
+    for (const { body } of [asked[1], talk[1]]) expect(body).toMatchObject({ model: 'openai/gpt-oss-20b' });
+  });
+
+  it('says that typing still works when only photos are used up or broken', async () => {
+    const asked = play(refuses(429, 'tokens per day', { 'retry-after': '700' }));
+    await expect(estimateMeal({ text: 'with ghee', photo })).rejects.toMatchObject({
+      status: 429,
+      message: 'Photos are used up for now. Remove the photo and describe the meal, or try again in about 12 minutes.',
+    });
+    expect(asked).toHaveLength(1);
+    play(refuses(404, 'The model `qwen/qwen3.8-27b` does not exist'));
+    await expect(estimateMeal({ text: '', photo })).rejects.toMatchObject({
+      status: 503,
+      message: 'Photos cannot be read right now. Remove the photo and describe the meal instead.',
+    });
+  });
+
+  it('asks again after a garbled answer, once', async () => {
+    play(says('{"listed": [{"name"'), good());
+    expect(await estimateMeal({ text: '2 roti' })).toHaveLength(1);
+    const asked = play(refuses(400, 'Generated JSON does not match'), says(null), good());
+    await expect(estimateMeal({ text: 'secret dinner' })).rejects.toMatchObject({ status: 422 });
+    expect(asked).toHaveLength(2);
+    // The model that looks gets a second try of its own
+    play(says(''), says('2 roti'), good());
+    expect(await estimateMeal({ text: '', photo })).toHaveLength(1);
+    expect(log.join()).not.toContain('secret dinner');
+  });
+
+  it('names the setting to change when the model or the key is refused', async () => {
+    const asked = play(refuses(404, 'The model `qwen/qwen3.8-27b` does not exist'));
+    await expect(estimateMeal({ text: '', photo })).rejects.toMatchObject({ status: 503, code: 'ai_down' });
+    play(refuses(401, 'Invalid API Key'));
+    await expect(estimateMeal({ text: '2 roti' })).rejects.toMatchObject({ code: 'ai_down' });
+    expect(asked).toHaveLength(1);
+    expect(log[0]).toContain('AI_PHOTO_MODEL');
+    expect(log[1]).toContain('GROQ_API_KEY');
+    expect(log.join()).not.toContain('test-key');
+  });
+
+  it('streams the coach, wherever the pieces are cut', async () => {
+    const say = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
+    const whole = say('') + say('Have dal ') + say('and curd. ₹') + 'data: [DONE]\n\n';
+    const asked = play(lines(whole.slice(0, 70), whole.slice(70, 131), whole.slice(131)));
+    const answer = await askCoach('Be kind', [{ role: 'user', content: 'Dinner?' }], never);
+    expect(await readAll(answer)).toBe('Have dal and curd. ₹');
+    expect(asked[0].body).toMatchObject({ model: 'openai/gpt-oss-120b', stream: true, include_reasoning: false });
+    play(lines('data: [DONE]\n\n'));
+    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({ status: 422 });
+    play(lines('event: error\ndata: {"error":{"message":"overloaded"}}\n\n'));
+    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({
+      message: 'The coach is not available right now. Try again later.',
+    });
+  });
+});
+
+describe('Claude', () => {
+  beforeEach(() => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'test-key');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+  const message = (content: object[], stop_reason = 'end_turn') => ({
+    id: 'msg_test',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-haiku-5-5',
+    content,
+    stop_reason,
+    stop_sequence: null,
+    usage: { input_tokens: 1, output_tokens: 1 },
+  });
+
+  it('reads a photo, and says so when it will not', async () => {
+    const text = JSON.stringify({ listed: [{ name: 'Roti, plain', qty: 2 }], other: [] });
+    const asked = play(Response.json(message([{ type: 'text', text }])), Response.json(message([], 'refusal')));
+    expect(await estimateMeal({ text: '', photo })).toMatchObject([{ name: 'Roti, plain', qty: 2 }]);
+    expect(asked[0]).toMatchObject({
+      key: expect.stringContaining('test-key'),
+      body: {
+        model: 'claude-haiku-5-5',
+        messages: [
+          { content: [{ type: 'image', source: { data: 'AAAA' } }, { text: 'Estimate the meal in this photo.' }] },
+        ],
+      },
+    });
+    await expect(estimateMeal({ text: '', photo })).rejects.toMatchObject({ status: 422, code: 'ai_unreadable' });
+  });
+
+  it('streams the coach', async () => {
+    const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+    play(
+      lines(
+        event('message_start', { message: { ...message([]), stop_reason: null } }),
+        event('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }),
+        event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'Have dal ' } }),
+        event('content_block_delta', { index: 0, delta: { type: 'text_delta', text: 'and curd.' } }),
+        event('content_block_stop', { index: 0 }),
+        event('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 1 } }),
+        event('message_stop', {}),
+      ),
+    );
+    const answer = await askCoach('Be kind', [{ role: 'user', content: 'Dinner?' }], never);
+    expect(await readAll(answer)).toBe('Have dal and curd.');
   });
 });

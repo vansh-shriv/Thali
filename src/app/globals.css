@@ -178,11 +178,269 @@ dialog[open] {
   transition: stroke-dashoffset 0.6s cubic-bezier(0.3, 0.7, 0.3, 1);
 }
 
+/*
+ * The scan over a photo while it is being read (scan-effect.tsx). Everything moves by transform and opacity, so phones
+ * keep up. The line and its trail move one way while the outlines inside move the other, so the outlines stay in place.
+ */
+.scan {
+  --sweep: 1500ms;
+  --glow: #7dffb8;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: #08120d61;
+  color: #fff;
+  /* Without a fill mode: an animation that holds on to the opacity would keep the fade at the end from starting */
+  animation: scan-in 0.25s;
+  transition: opacity 0.4s;
+}
+.scan-over {
+  opacity: 0;
+}
+.scan-line,
+.scan-trail,
+.scan-trail::before,
+.scan canvas,
+.scan svg {
+  position: absolute;
+  inset: 0;
+}
+.scan canvas,
+.scan svg {
+  width: 100%;
+  height: 100%;
+}
+.scan-line {
+  animation: scan-down calc(var(--sweep) * 2) infinite both;
+}
+.scan-line::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #b9ffd8 10%, #fff 50%, #b9ffd8 90%, transparent);
+  box-shadow: 0 0 16px 3px color-mix(in srgb, var(--glow) 70%, transparent);
+}
+.scan-trail {
+  overflow: hidden;
+  mask-image: linear-gradient(0deg, #000, #0009 20%, transparent 78%);
+}
+.scan-trail::before {
+  content: '';
+  background: linear-gradient(0deg, #8fffc24d, transparent 55%);
+}
+.scan canvas {
+  filter: drop-shadow(0 0 2px var(--glow));
+  animation: scan-up calc(var(--sweep) * 2) infinite both;
+}
+.scan-back,
+.scan-back canvas {
+  animation-delay: var(--sweep);
+}
+.scan-back {
+  animation-name: scan-up;
+}
+.scan-back canvas {
+  animation-name: scan-down;
+}
+.scan-back::after {
+  inset: 0 0 auto;
+}
+.scan-back .scan-trail {
+  mask-image: linear-gradient(180deg, #000, #0009 20%, transparent 78%);
+}
+.scan-back .scan-trail::before {
+  background: linear-gradient(180deg, #8fffc24d, transparent 55%);
+}
+.scan svg {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.scan g {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: scan-lock 0.5s cubic-bezier(0.2, 0.8, 0.3, 1) calc(var(--sweep) * var(--at)) both;
+}
+.scan circle:first-child {
+  stroke-dasharray: 100;
+  animation:
+    scan-ring 0.6s cubic-bezier(0.4, 0, 0.2, 1) calc(var(--sweep) * var(--at)) both,
+    scan-beat 1.6s ease-in-out calc(var(--sweep) * var(--at) + 0.7s) infinite;
+}
+.scan circle:last-child {
+  fill: #fff;
+  stroke: none;
+}
+.scan p {
+  position: absolute;
+  inset: auto 0 0;
+  height: 5.25rem;
+  background: linear-gradient(0deg, #08120dd9, transparent);
+}
+.scan p span {
+  position: absolute;
+  inset: auto 0 1.125rem;
+  text-align: center;
+  font-weight: 600;
+  opacity: 0;
+  animation: scan-step 6.6s infinite;
+}
+.scan p span:nth-child(2) {
+  animation-delay: 2.2s;
+}
+.scan p span:nth-child(3) {
+  animation-delay: 4.4s;
+}
+.scan i {
+  position: absolute;
+  inset: 0.75rem auto auto 0.75rem;
+  width: 1.5rem;
+  height: 1.5rem;
+  border: solid #fff;
+  border-width: 2.5px 0 0 2.5px;
+  border-radius: 7px 0 0;
+  animation: scan-corner 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+.scan i:nth-of-type(2) {
+  inset: 0.75rem 0.75rem auto auto;
+  rotate: 90deg;
+}
+.scan i:nth-of-type(3) {
+  inset: auto 0.75rem 0.75rem auto;
+  rotate: 180deg;
+}
+.scan i:nth-of-type(4) {
+  inset: auto auto 0.75rem 0.75rem;
+  rotate: 270deg;
+}
+/* The same idea for a meal described in words: a light passes over them as they are read */
+.scan-words {
+  background-image: linear-gradient(
+    100deg,
+    transparent 38%,
+    color-mix(in srgb, var(--act) 16%, transparent) 50%,
+    transparent 62%
+  );
+  background-size: 300% 100%;
+  animation: scan-words 1.3s linear infinite;
+}
+.scan-words span {
+  color: transparent;
+  background: linear-gradient(100deg, var(--mute) 38%, var(--act) 48% 52%, var(--mute) 62%) 0 0 / 300% 100%;
+  background-clip: text;
+  box-decoration-break: clone;
+  font-weight: 500;
+  animation: scan-words 1.3s linear infinite;
+}
+/* What was found arrives one after the other */
+.scan-found > * {
+  animation: scan-found 0.35s cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--i, 0) * 70ms) both;
+}
+@keyframes scan-in {
+  0% {
+    opacity: 0;
+  }
+}
+@keyframes scan-down {
+  0% {
+    transform: translateY(-100%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+  }
+  50% {
+    transform: none;
+    opacity: 1;
+  }
+  62%,
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+@keyframes scan-up {
+  0% {
+    transform: translateY(100%);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(0.37, 0, 0.63, 1);
+  }
+  50% {
+    transform: none;
+    opacity: 1;
+  }
+  62%,
+  100% {
+    transform: none;
+    opacity: 0;
+  }
+}
+@keyframes scan-lock {
+  0% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@keyframes scan-ring {
+  0% {
+    stroke-dashoffset: 100;
+  }
+}
+@keyframes scan-beat {
+  50% {
+    stroke-opacity: 0.45;
+  }
+}
+@keyframes scan-corner {
+  0% {
+    transform: translate(-12px, -12px);
+    opacity: 0;
+  }
+}
+@keyframes scan-step {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  5%,
+  30% {
+    opacity: 1;
+    transform: none;
+  }
+  35%,
+  100% {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+}
+@keyframes scan-words {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: 0 0;
+  }
+}
+@keyframes scan-found {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+  .scan-line,
+  .scan p span:not(:first-child) {
+    display: none;
+  }
+  .scan p span {
+    opacity: 1;
   }
 }

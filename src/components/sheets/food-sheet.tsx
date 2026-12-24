@@ -1,10 +1,12 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { addServings, serving, type Serving } from '../../client/actions';
 import { messageOf, post } from '../../client/api';
 import { preparePhoto, type PreparedPhoto } from '../../client/photo';
+import { readPhoto, type PhotoReading } from '../../client/photo-reading';
 import { asFood, lastingId, oftenEaten, searchFoods, starterFoods } from '../../client/search';
 import type { ScannedFood } from '../../core/barcode';
 import { mealAt } from '../../core/coach';
@@ -26,6 +28,7 @@ import { useToast } from '../toaster';
 import { Button, ErrorText, Field, IconButton, NumberField, PlusButton, readNumber, Segmented, Sheet } from '../ui';
 import { PhotoPicker } from './photo-picker';
 import { MealChips, NutritionFacts, QuantityPicker, useQuantity } from './quantity';
+import { ScanEffect, SWEEP } from './scan-effect';
 
 // The camera code is only downloaded by people who scan
 const Scanner = dynamic(() => import('./scanner').then((m) => m.Scanner), {
@@ -354,6 +357,8 @@ function PickedFood({
 
 /* ---- Estimate from a photo or description ---- */
 
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealItem[]) => void }) {
   const [text, setText] = useState('');
   const [photo, setPhoto] = useState<PreparedPhoto | 'opening' | null>(null);
@@ -363,12 +368,15 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => request.current?.abort(), []);
 
+  const image = useRef<HTMLImageElement>(null);
+  const [scan, setScan] = useState<{ reading: PhotoReading; over: boolean } | null>(null);
+  const show = (element: HTMLElement | null) =>
+    element?.scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
   // The answer comes in below the photo, which is often off the screen of a phone
   const answer = useRef<HTMLDivElement>(null);
   const [answers, setAnswers] = useState(0);
   useEffect(() => {
-    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (answers) answer.current?.scrollIntoView({ block: 'nearest', behavior: calm ? 'auto' : 'smooth' });
+    if (answers) show(answer.current);
   }, [answers]);
 
   const addPhoto = async (picked: Blob) => {
@@ -387,10 +395,22 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
     setError('');
     setItems(null);
     setBusy(true);
+    // Puts a phone's keyboard away, so that the scan can be seen
+    if (document.activeElement instanceof HTMLTextAreaElement) document.activeElement.blur();
+    if (image.current) {
+      setScan({ reading: readPhoto(image.current), over: false });
+      show(image.current);
+    }
     const controller = (request.current = new AbortController());
+    // Answers can take less than a second. The line still gets to the bottom once, or it would only flicker.
+    const sweep = new Promise((done) => setTimeout(done, calm() ? 0 : image.current ? SWEEP + 150 : 700));
     try {
-      const response = await post('/api/estimate', { text, photo: photo ?? undefined }, controller.signal);
-      const found = ((await response.json()) as { items: MealItem[] }).items;
+      const [found] = await Promise.all([
+        post('/api/estimate', { text, photo: photo ?? undefined }, controller.signal).then(
+          async (response) => ((await response.json()) as { items: MealItem[] }).items,
+        ),
+        sweep,
+      ]);
       setItems(found);
       if (!found.length) setError('No food was found. Describe the meal in a few words and try again.');
     } catch (e) {
@@ -398,6 +418,7 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
       setError(messageOf(e));
     }
     setBusy(false);
+    setScan((now) => (now && !calm() ? { ...now, over: true } : null));
     setAnswers((n) => n + 1);
   };
   const setQty = (index: number, qty: number) =>
@@ -414,16 +435,23 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
         <div className="relative">
           {/* eslint-disable-next-line @next/next/no-img-element -- a local preview that never goes through the image optimizer */}
           <img
+            ref={image}
             src={`data:${photo.type};base64,${photo.data}`}
             alt="Your meal"
             className="max-h-56 w-full rounded-2xl object-cover"
           />
-          <IconButton
-            icon="close"
-            label="Remove photo"
-            className="absolute top-2 right-2 rounded-full bg-black/75 text-white"
-            onClick={() => setPhoto(null)}
-          />
+          {scan && <ScanEffect {...scan} onGone={() => setScan(null)} />}
+          {!busy && (
+            <IconButton
+              icon="close"
+              label="Remove photo"
+              className="absolute top-2 right-2 rounded-full bg-black/75 text-white"
+              onClick={() => {
+                setPhoto(null);
+                setScan(null);
+              }}
+            />
+          )}
         </div>
       ) : (
         <PhotoPicker onPhoto={(picked) => void addPhoto(picked)} />
@@ -432,32 +460,55 @@ function EstimateTab({ target, onAdd }: { target: string; onAdd: (items: MealIte
         <label htmlFor="estimate-text" className="mb-1.5 block text-sm font-medium">
           {photo ? 'Add details (optional)' : 'Or describe it'}
         </label>
-        <textarea
-          id="estimate-text"
-          className="field-input min-h-24"
-          maxLength={1500}
-          placeholder={
-            photo ? 'Cooked in 2 tsp ghee, left half the rice' : '2 roti, a katori of dal, some aloo gobi and curd'
-          }
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-        />
+        <div className="relative">
+          <textarea
+            id="estimate-text"
+            className="field-input block min-h-24"
+            maxLength={1500}
+            readOnly={busy}
+            placeholder={
+              photo ? 'Pav bhaji with 3 pav, extra butter' : '2 roti, a katori of dal, some aloo gobi and curd'
+            }
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          {busy && !photo && (
+            <p
+              aria-hidden="true"
+              className="scan-words field-input absolute inset-0 overflow-hidden wrap-anywhere whitespace-pre-wrap"
+            >
+              <span>{text}</span>
+            </p>
+          )}
+        </div>
       </div>
       <Button onClick={() => void estimate()} busy={busy} disabled={photo === 'opening'}>
         {busy ? 'Estimating' : 'Estimate'}
       </Button>
+      <p role="status" className="sr-only">
+        {busy && 'Estimating'}
+      </p>
       <p className="text-sm text-mute">
-        Claude reads the photo and text to make an estimate. Photos hide oil and ghee, so check the amounts before you
-        add them. The photo is not stored.
+        {photo
+          ? 'From a photo alone, an AI is often a quarter off. Say what it is and how many, then check the amounts. '
+          : 'An AI makes the estimate, so check the amounts before you add them. '}
+        Thali does not keep what you send.{' '}
+        <Link href="/privacy" className="underline underline-offset-2">
+          Where it goes
+        </Link>
       </p>
       <div ref={answer} className="scroll-mb-6 space-y-3">
         <ErrorText>{error}</ErrorText>
         <div aria-live="polite">
           {items && items.length > 0 && (
             <>
-              <ul>
+              <ul className="scan-found">
                 {items.map((item, i) => (
-                  <li key={`${item.name}-${i}`} className="flex flex-wrap items-center gap-2 border-t border-line py-2">
+                  <li
+                    key={`${item.name}-${i}`}
+                    style={{ '--i': i } as CSSProperties}
+                    className="flex flex-wrap items-center gap-2 border-t border-line py-2"
+                  >
                     <span className="min-w-0 flex-[1_1_180px] wrap-anywhere">
                       {item.name}
                       <span className="block text-sm leading-snug text-mute">

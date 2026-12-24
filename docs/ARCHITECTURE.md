@@ -52,12 +52,16 @@ The limits that protect people are enforced on the server as well as in the form
 - Passwords are hashed by Better Auth (scrypt). Sign-in tries are limited per network address, and counted in the database so that limits hold across servers.
 - "Continue with Google" is a plain redirect: no Google script runs in the app, and the name, picture and tokens that Google offers are not stored. A Google login joins an existing account with the same address only if Google runs that mailbox. If nobody ever confirmed the address, the account's password and sessions end first (`joinGoogle` in `src/server/auth.ts`), because whoever set that password may be a stranger who was waiting for the owner.
 - A strict content security policy means no other site can run code in the page, receive data from it, or frame it.
-- Text from Claude, Open Food Facts and imported files is validated and shown as text, never as HTML.
+- Text from AI models, Open Food Facts and imported files is validated and shown as text, never as HTML.
 - Logs never contain what people send. Photos are shrunk in the browser, which removes their location, and are not stored.
 
-## Claude
+## AI
 
-Two routes use it, both optional. `/api/estimate` turns a photo or a sentence into foods, using structured output and then forcing every number into the range the database accepts. `/api/coach` streams an answer. What the coach knows about the person is read from the database, so nobody can change its limits from the browser.
+Two routes use it, both optional. `/api/coach` streams an answer. What the coach knows about the person is read from the database, so nobody can change its limits from the browser.
+
+`/api/estimate` turns a photo or a sentence into foods. Models name and count food well, but remember its nutrients badly, so `meal-reader.ts` gives the model Thali's food list and takes names and amounts back. The nutrients come from the list. Only foods that are not on it get values from the model, and those are forced into the range the database accepts.
+
+`ai-service.ts` says what the app needs from a service. `groq.ts` and `claude.ts` provide it, and the key that is set decides which one is used. Claude reads a photo by itself. On Groq, a small model that can see says what is in the photo, and a larger one that cannot matches those words to the food list. In December 2026 this was tried on eight photos of Indian meals that nothing had been tuned on: it found 12 of 16 foods, and half of the meals came within the range that a person had estimated by eye. The usual error was a quarter, mostly too low. Written descriptions with amounts came out right 12 times out of 13, so the panel asks for a few words with the photo. When the larger model's allowance for the day is used up, a smaller one with an allowance of its own takes over.
 
 ## Look
 
@@ -75,4 +79,4 @@ The bottom bar becomes a sidebar at 52rem (`desk`). Inside a page, columns depen
 
 ## Tests
 
-`npm test` covers calculations, sync, import, limits and barcodes. `npm run test:e2e` drives the production build in Chrome at phone and computer sizes: accounts, logging, sync between two devices, offline use, import and backup, the camera (with a recorded barcode), accessibility in both themes, and layout from 320 to 1600 pixels. Claude, Open Food Facts and email are replaced by `tests/e2e/fake-services.mjs`.
+`npm test` covers calculations, sync, import, limits and barcodes. `npm run test:e2e` drives the production build in Chrome at phone and computer sizes: accounts, logging, sync between two devices, offline use, import and backup, the camera (with a recorded barcode), accessibility in both themes, and layout from 320 to 1600 pixels. Groq, Open Food Facts and email are replaced by `tests/e2e/fake-services.mjs`.

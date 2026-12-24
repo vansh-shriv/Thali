@@ -7,7 +7,7 @@ const FAKES = 3211;
 const baseURL = `http://localhost:${PORT}`;
 
 /**
- * Browser tests against the production build. Claude, Google, Open Food Facts and Resend are replaced by
+ * Browser tests against the production build. Groq, Google, Open Food Facts and Resend are replaced by
  * tests/e2e/fake-services.mjs, so no keys or network are needed. Data goes to a throwaway local database, or to E2E_DATABASE_URL.
  */
 export default defineConfig({
@@ -48,8 +48,8 @@ export default defineConfig({
         DATABASE_URL: process.env.E2E_DATABASE_URL ?? 'pglite:memory',
         MIGRATE_ON_START: '1',
         AUTH_RATE_LIMIT: 'off',
-        ANTHROPIC_API_KEY: 'test',
-        ANTHROPIC_BASE_URL: `http://localhost:${FAKES}`,
+        GROQ_API_KEY: 'test',
+        GROQ_BASE_URL: `http://localhost:${FAKES}/openai/v1`,
         OPEN_FOOD_FACTS_URL: `http://localhost:${FAKES}`,
         RESEND_BASE_URL: `http://localhost:${FAKES}`,
         RESEND_API_KEY: 'test',

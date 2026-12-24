@@ -24,7 +24,7 @@ Open http://localhost:3000 and create an account. Your data is saved in the `.da
 ## What is in it
 
 - **Today**: calories left, protein, fibre, carbs and fat on one plate, the next thing to do, five meals, water, steps, sleep and ten nutrients.
-- **Adding food**: 232 Indian foods in everyday portions, saved meals, "repeat yesterday", packet barcodes, your own foods, and photo or text estimates (needs a Claude API key).
+- **Adding food**: 238 Indian foods in everyday portions, saved meals, "repeat yesterday", packet barcodes, your own foods, and photo or text estimates (needs a free Groq key or a Claude API key).
 - **Eat**: a week of vegetarian meals that fit your calories, each of which you can swap.
 - **Move**: activities and two full-body workouts that remember your weights. Half of what you burn is added back.
 - **Progress**: a trend line that ignores daily noise, a forecast with a range, and a weekly check-in that adjusts your target.
@@ -49,7 +49,7 @@ Open http://localhost:3000 and create an account. Your data is saved in the `.da
 ```
 src/core/         Calculations, food list, meal ideas, validation. No React and no network.
 src/client/       What runs in the browser: the store, sync, import, camera
-src/server/       Database, accounts, sync, Claude
+src/server/       Database, accounts, sync, AI
 src/components/   Screens and shared pieces
 src/app/          Pages and API routes
 drizzle/          Database migrations
