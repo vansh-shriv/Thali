@@ -15,9 +15,9 @@ const TIMEOUT = 20_000;
 const SHORT_WAIT = 20;
 
 const LOOK = `You are the eyes of a food diary used in India. Someone who cannot see this photo will work out the calories from your words. Write one line for each separate food, bowl or drink:
-how many - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - how big it is next to the plate (about 26 cm across) or bowl it is in.
-Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. A dosa, paratha or naan that was cut up is one. Say whether beans are round or kidney-shaped, whether rice is whole grains or thin flat flakes, and whether bread is dry, shallow-fried or puffed and deep-fried.
-Only write about food. If there is none, write: No food.`;
+number of pieces - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - its size in centimetres: how wide, how high a mound is, how full a bowl is. A dinner plate is about 26 cm across.
+Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. A dosa, paratha or naan that was cut up is one. Say whether beans are round or kidney-shaped, whether rice is whole grains or thin flat flakes, whether bread is dry, shallow-fried or puffed and deep-fried, and whether a filling shows.
+Leave out water, leaves used as a plate, cutlery and garnish. If there is no food, write: No food.`;
 
 const reply = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }), finish_reason: z.string() })),

@@ -35,7 +35,7 @@ const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length
 const pct = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 100)}%`;
 
 /** Waits until the minute's allowance of both models has room for another photo */
-const room = async () => sleep(Math.max(0, 2300 - (left['qwen/qwen3.8-27b'] ?? 9999), 3000 - (left['openai/gpt-oss-120b'] ?? 9999)) / 0.133 + 1500);
+const room = async () => sleep(Math.max(0, 3600 - (left['qwen/qwen3.8-27b'] ?? 9999), 3600 - (left['openai/gpt-oss-120b'] ?? 9999)) / 0.12 + 2000);
 async function photos(label: string, names: string[]) {
   let found = 0, wanted = 0, inside = 0, done = 0;
   const errors: number[] = [];
@@ -70,9 +70,7 @@ async function main() {
   if (!process.env.GROQ_API_KEY) return;
   const phase: string = 'tune';
   if (phase === 'tune') {
-    await photos('D', ['dosa', 'idli13', 'poha', 'rajma', 'chole', 'paratha', 'roti-dal', 'north']);
-    const items = await estimateMeal({ text: 'subah 2 ande ki bhurji aur 2 roti, ek cup chai bina cheeni' });
-    say('bhurji:', total(items, 'kcal'), '(484)', list(items));
+    await photos('E', ['dosa', 'poha', 'chole', 'paratha', 'roti-dal']);
   } else {
     await photos('HELD', ['pavbhaji', 'samosa', 'khichdi', 'dhokla', 'gulab', 'dalchawal', 'idli1', 'vadapav']);
   }
