@@ -83,18 +83,20 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  const one = async (n: string) => {
+  const one = async (n: string, text = '') => {
     const [, must, low, expected, high] = PHOTOS.find((p) => p[0] === n)!;
     canned = CANNED[n];
-    const items = await estimateMeal({ text: '', photo: photo(n) }).catch((e) => (say(n, 'FAILED', e.message), null));
+    const items = await estimateMeal({ text, photo: photo(n) }).catch((e) => (say(n, 'FAILED', e.message), null));
     canned = '';
     if (!items) return;
     const kcal = total(items, 'kcal'), names = items.map((i) => i.name).join(' | ');
-    say(`ALONE ${n}: ${kcal} kcal (expected ${expected}, ${low}-${high}) ${pct(kcal / expected - 1)} ${kcal >= low && kcal <= high ? 'OK' : 'OUT'}, found ${must.filter((m) => m.test(names)).length}/${must.length} ::`, JSON.stringify(last), String(said).slice(0, 900));
+    say(`${text ? 'WORDS' : 'ALONE'} ${n}: ${kcal} kcal (expected ${expected}, ${low}-${high}) ${pct(kcal / expected - 1)} ${kcal >= low && kcal <= high ? 'OK' : 'OUT'}, found ${must.filter((m) => m.test(names)).length}/${must.length} ::`, JSON.stringify(last), String(said).slice(0, 900));
   };
   tweak = (b) => { if (String(b.model).startsWith('openai/')) b.model = 'openai/gpt-oss-20b'; };
   for (const n of ['paratha', 'dosa', 'pavbhaji', 'north', 'roti-dal', 'chole']) { await one(n); await sleep(24000); }
-  TEXTS.splice(0, TEXTS.length, ...TEXTS.filter(([t]) => /banana|subah|aloo paratha|bhature|rajma|poha/.test(t)));
+  await one('pavbhaji', 'pav bhaji with 5 pav');
+  await sleep(24000);
+  TEXTS.splice(0, TEXTS.length, ...TEXTS.filter(([t]) => /banana|subah|aloo paratha|bhature|rajma/.test(t)), ['Pav bhaji with 3 pav, extra butter', 610, 15]);
   await texts('SPARE', 24000);
   // The usual model, once its day has room again
   tweak = () => {};

@@ -33,7 +33,7 @@ const HINTS: Record<string, string> = {
   rajma: 'kidney-shaped beans',
   chole: 'round beans',
   boondiraita: 'small round beads in curd',
-  pavbhaji: 'has 2 pav in it',
+  pavbhaji: 'has 2 pav in it, so with 5 pav add 3 Pav',
   cholebhature: 'has 2 bhature in it',
 };
 
@@ -62,7 +62,7 @@ Put a food that the list does not have under "other". Its nutrients are for ONE 
 
 With a photo, or a description of one:
 - Leave nothing out: bread, rice, dal, curry, sabzi, curd, chutney, pickle, salad, sweets and drinks each get an entry. Water does not.
-- Names given to you are guesses. Go by how things look, and by the Indian meal that the whole plate makes: soft rolls with a red mash and chopped onion are Pav bhaji, where rolls beyond 2 count as Pav; puffed bread with chickpeas or a dark gravy of round pieces is Bhatura with Chole; idli or dosa come with Sambar and Coconut chutney.
+- Names given to you are guesses. Go by how things look, and by the Indian meal that the whole plate makes: soft rolls with a red mash and chopped onion are Pav bhaji; puffed bread with chickpeas or a dark gravy of round pieces is Bhatura with Chole; idli or dosa come with Sambar and Coconut chutney.
 - Count whole breads. A thick stuffed bread is cut into 4 triangles before it is served, so 4 triangles are 1 and 2 are 0.5. A thin roti that is folded into a triangle or a half-moon is 1. A dosa that is longer than the plate is 1.5.
 - Work amounts out from sizes. A round bowl that is full holds about 60 g if it is 6 cm across, 130 g at 8 cm, 220 g at 10 cm and 350 g at 12 cm. A mound of rice, poha, upma or khichdi weighs about 180 g if it is 12 cm wide, 250 g if it covers half a dinner plate and 400 g if it fills the plate. A curry or dal that covers half a dinner plate is about 220 g. If you waver between two amounts, take the larger one: food looks smaller in a photo than it is, and a diary that counts too little misleads. But nobody finishes a side bowl of chutney or pickle, so count at most 2 tablespoons of each chutney and 2 teaspoons of pickle.
 
