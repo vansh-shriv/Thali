@@ -1,17 +1,23 @@
 import 'server-only';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { z } from 'zod';
-import { AiFailure, type AiService } from './ai-service';
+import { AiFailure, type AiService, type Photo } from './ai-service';
 
 /**
- * Groq, from https://console.groq.com. It has a free plan with small limits, so two models share the work: each has an
- * allowance of its own, and photos are the scarce one.
+ * Groq, from https://console.groq.com. It has a free plan with small limits for each model. Its model that sees photos is
+ * small: it overlooks things when it also has to know the food list, and the list uses up its allowance. So that model
+ * only says what is in the photo, and the larger one, which knows Indian food well, turns those words into the answer.
  */
 export type GroqConfig = { key: string; model: string; photoModel: string; url: string };
 
-const TIMEOUT = 45_000;
+const TIMEOUT = 20_000;
 /** Waits up to this many seconds are made here, while the person watches the scan. Longer ones are reported. */
 const SHORT_WAIT = 20;
+
+const LOOK = `You are the eyes of a food diary used in India. Someone who cannot see this photo will work out the calories from your words. Write one line for each separate food, bowl or drink:
+how many - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - how big it is next to the plate (about 26 cm across) or bowl it is in.
+Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Count pieces one by one, also those half hidden under others. A dosa, paratha or naan that was cut up is one. Say whether beans are round or kidney-shaped, whether rice is whole grains or thin flat flakes, and whether bread is dry, shallow-fried or puffed and deep-fried.
+Only write about food. If there is none, write: No food.`;
 
 const reply = z.object({
   choices: z.array(z.object({ message: z.object({ content: z.string().nullish() }), finish_reason: z.string() })),
@@ -41,39 +47,55 @@ export function groq(config: GroqConfig): AiService {
     return response;
   };
 
+  /** The words of one answer */
+  const ask = async (body: { model: string } & Record<string, unknown>) => {
+    const response = await call(body, AbortSignal.timeout(TIMEOUT));
+    return reply.parse(await response.json()).choices[0]?.message.content ?? '';
+  };
+  const look = async (photo: Photo) => {
+    const seen = await ask({
+      model: config.photoModel,
+      temperature: 0.2,
+      max_completion_tokens: 700,
+      messages: [
+        { role: 'system', content: LOOK },
+        {
+          role: 'user',
+          content: [
+            { type: 'text', text: 'What food is in this photo?' },
+            { type: 'image_url', image_url: { url: `data:${photo.type};base64,${photo.data}` } },
+          ],
+        },
+      ],
+    });
+    if (!seen.trim()) throw new AiFailure('unreadable', `Groq ${config.photoModel}: nothing was said about the photo`);
+    return seen.trim();
+  };
+
   return {
     async answer({ system, text, photo, schema }) {
-      const model = photo ? config.photoModel : config.model;
-      const body = {
-        model,
-        temperature: 0.2,
-        max_completion_tokens: 3000,
-        messages: [
-          { role: 'system', content: system },
-          {
-            role: 'user',
-            content: photo
-              ? [
-                  { type: 'text', text },
-                  { type: 'image_url', image_url: { url: `data:${photo.type};base64,${photo.data}` } },
-                ]
-              : text,
+      const seen = photo && (await twice(() => look(photo)));
+      return twice(async () => {
+        const said = await ask({
+          model: config.model,
+          temperature: 0.2,
+          max_completion_tokens: 3000,
+          messages: [
+            { role: 'system', content: system },
+            {
+              role: 'user',
+              content: seen ? `${text}\n\nThe photo, in the words of someone who looked at it:\n${seen}` : text,
+            },
+          ],
+          response_format: {
+            type: 'json_schema',
+            json_schema: { name: 'answer', strict: true, schema: plain(schema) },
           },
-        ],
-        response_format: { type: 'json_schema', json_schema: { name: 'answer', strict: true, schema: plain(schema) } },
-      };
-      const attempt = async () => {
-        const response = await call(body, AbortSignal.timeout(TIMEOUT));
-        const choice = reply.parse(await response.json()).choices[0];
-        const parsed = schema.safeParse(readJson(choice?.message.content));
-        if (!parsed.success) throw new AiFailure('unreadable', `Groq ${model}: the answer was not in the right shape`);
+        });
+        const parsed = schema.safeParse(readJson(said));
+        if (!parsed.success)
+          throw new AiFailure('unreadable', `Groq ${config.model}: the answer was not in the right shape`);
         return parsed.data;
-      };
-      return attempt().catch(async (error: unknown) => {
-        // A second try helps with a garbled answer, a hiccup, or a full minute that is nearly over
-        if (!(error instanceof AiFailure) || error.waitSeconds > SHORT_WAIT) throw error;
-        await sleep(error.kind === 'unreadable' ? 0 : Math.max(1, error.waitSeconds) * 1000);
-        return attempt();
       });
     },
 
@@ -109,6 +131,15 @@ export function groq(config: GroqConfig): AiService {
       }
     },
   };
+}
+
+/** A second try helps with a garbled answer, a hiccup, or a full minute that is nearly over */
+async function twice<T>(attempt: () => Promise<T>): Promise<T> {
+  return attempt().catch(async (error: unknown) => {
+    if (!(error instanceof AiFailure) || error.waitSeconds > SHORT_WAIT) throw error;
+    await sleep(error.kind === 'unreadable' ? 0 : Math.max(1, error.waitSeconds) * 1000);
+    return attempt();
+  });
 }
 
 /** The schema as Groq wants it: without the note about which JSON Schema version it is */
