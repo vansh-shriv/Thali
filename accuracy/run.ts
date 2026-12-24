@@ -68,8 +68,8 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  // The two unseen meals that only met a full minute
-  await photos('HELD', ['pavbhaji', 'gulab']);
+  // The three unseen meals that only met a full minute
+  await photos('HELD', ['pavbhaji', 'gulab', 'vadapav']);
   // How much of the seeing is thanks to the thinking? Only the looking, so it costs the other model nothing.
   tweak = (body) => {
     if (String(body.model).startsWith('qwen')) body.reasoning_effort = 'none';
