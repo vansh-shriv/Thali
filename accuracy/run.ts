@@ -15,7 +15,7 @@ globalThis.fetch = async (url, init) => {
   const started = Date.now();
   const response = await real(url, { ...init, body: JSON.stringify(body) });
   const head = (n: string) => response.headers.get(n);
-  last = { status: response.status, ms: Date.now() - started, left: `${head('x-ratelimit-remaining-tokens')}/min ${head('x-ratelimit-remaining-requests')}/day`, reset: head('x-ratelimit-reset-tokens'), wait: head('retry-after') };
+  last = { model: String(body.model).slice(-12), status: response.status, ms: Date.now() - started, left: `${head('x-ratelimit-remaining-tokens')}/min ${head('x-ratelimit-remaining-requests')}/day`, reset: head('x-ratelimit-reset-tokens'), wait: head('retry-after') };
   if (!body.stream) {
     const j = (await response.clone().json()) as { usage?: { prompt_tokens: number; completion_tokens: number }; error?: { message: string; code?: string; failed_generation?: string } };
     last.ms = Date.now() - started;
@@ -68,7 +68,11 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  // The version that goes live
-  await photos('LIVE', ['pavbhaji', 'dhokla', 'paratha', 'dosa']);
+  // As a visitor gets it now: the usual model first, then its spare
+  await photos('LIVE', ['paratha']);
+  // Only the spare, so that its own quality shows
+  tweak = (b) => { if (String(b.model).startsWith('openai/')) b.model = 'openai/gpt-oss-20b'; };
+  await texts('SPARE', 22000);
+  await photos('SPARE', ['paratha', 'north', 'roti-dal', 'dosa', 'dhokla', 'pavbhaji']);
 }
 main().catch((e) => say('CRASH', e)).finally(() => say('ALL DONE'));

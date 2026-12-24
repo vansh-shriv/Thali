@@ -70,8 +70,8 @@ export const env = {
     const service = claude ? ('claude' as const) : ('groq' as const);
     const usual = {
       claude: { model: 'claude-haiku-5-5', photoModel: undefined, dailyLimit: 40, dailyTotal: 500 },
-      // Every estimate and question needs the first model, and the free plan allows it 100 requests a day
-      groq: { model: 'openai/gpt-oss-120b', photoModel: 'qwen/qwen3.8-27b', dailyLimit: 20, dailyTotal: 100 },
+      // The free plan has room for about 65 estimates a day with this model, and as many with its spare
+      groq: { model: 'openai/gpt-oss-120b', photoModel: 'qwen/qwen3.8-27b', dailyLimit: 20, dailyTotal: 200 },
     }[service];
     const model = read('AI_MODEL') ?? usual.model;
     return {

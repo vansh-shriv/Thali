@@ -10,19 +10,22 @@ import { AiFailure, type AiService, type Photo } from './ai-service';
  */
 export type GroqConfig = { key: string; model: string; photoModel: string; url: string };
 
+/** Smaller, and used when the day's allowance of the usual model runs out. It has one of its own. */
+const SPARE = 'openai/gpt-oss-20b';
+
 const TIMEOUT = 20_000;
 /** How long to queue for a place in the minute's allowance. With both models, it has to fit in the route's 90 seconds. */
 const LONGEST_QUEUE = 32_000;
 
 const LOOK = `You are the eyes of a food diary used in India. Someone who cannot see this photo will work out the calories from your words. Write one line for each separate food, bowl or drink:
 number of pieces - what it looks like (shape, colour, texture, pieces you recognise) - your best guess of the dish - its size in centimetres: how wide, how high a mound is, how full a bowl is. A dinner plate is about 26 cm across.
-Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Be brief. Count pieces one by one, also those half hidden under others. Round breads are often cut: triangles and halves are parts, so say how many whole breads they add up to. Four quarters are 1. 
+Look everywhere: breads, rice, every bowl, chutney, pickle, salad, sweets, drinks. Be brief. Count pieces one by one, also those half hidden under others.
 Look-alikes:
 - Beans: kidney-shaped is rajma, round is chole.
 - Yellow rice with curry leaves: whole long grains are lemon rice, broad thin flakes are poha, which also has peanuts (small, reddish-brown) and potato.
 - Puffed fried bread: a puri is about 10 cm wide, one of 14 cm or more is a bhatura. Rolls that are brown on top and white and soft where torn are pav.
 - Yellow spongy squares with mustard seeds and curry leaves are dhokla.
-- Flatbread: say so if there is any sign of a filling, such as orange or green showing through. A rolled dosa hides its filling, so say nothing about it.
+- Flatbread: count whole breads. A thick stuffed paratha cut into 4 triangles is 1. A thin roti folded into a half-moon or a triangle is 1 each. Say so if there is any sign of a filling, such as orange or green showing through. A rolled dosa hides its filling, so say nothing about it.
 Leave out water, leaves used as a plate, cutlery and garnish. If there is no food, write: No food.`;
 
 const reply = z.object({
@@ -53,6 +56,11 @@ export function groq(config: GroqConfig): AiService {
     return response;
   };
 
+  const withSpare = <T>(attempt: (model: string) => Promise<T>) =>
+    attempt(config.model).catch((error: unknown) => {
+      if (!(error instanceof AiFailure) || error.kind !== 'busy') throw error;
+      return attempt(SPARE);
+    });
   /** The words of one answer */
   const ask = async (body: { model: string } & Record<string, unknown>) => {
     const response = await call(body, AbortSignal.timeout(TIMEOUT));
@@ -81,39 +89,43 @@ export function groq(config: GroqConfig): AiService {
   return {
     async answer({ system, text, photo, schema }) {
       const seen = photo && (await patiently(() => look(photo)));
-      return patiently(async () => {
-        const said = await ask({
-          model: config.model,
-          temperature: 0.2,
-          max_completion_tokens: 3000,
-          messages: [
-            { role: 'system', content: system },
-            {
-              role: 'user',
-              content: seen ? `${text}\n\nThe photo, in the words of someone who looked at it:\n${seen}` : text,
+      return withSpare((model) =>
+        patiently(async () => {
+          const said = await ask({
+            model,
+            temperature: 0.2,
+            max_completion_tokens: 3000,
+            messages: [
+              { role: 'system', content: system },
+              {
+                role: 'user',
+                content: seen ? `${text}\n\nThe photo, in the words of someone who looked at it:\n${seen}` : text,
+              },
+            ],
+            response_format: {
+              type: 'json_schema',
+              json_schema: { name: 'answer', strict: true, schema: plain(schema) },
             },
-          ],
-          response_format: {
-            type: 'json_schema',
-            json_schema: { name: 'answer', strict: true, schema: plain(schema) },
-          },
-        });
-        const parsed = schema.safeParse(readJson(said));
-        if (!parsed.success)
-          throw new AiFailure('unreadable', `Groq ${config.model}: the answer was not in the right shape`);
-        return parsed.data;
-      });
+          });
+          const parsed = schema.safeParse(readJson(said));
+          if (!parsed.success)
+            throw new AiFailure('unreadable', `Groq ${model}: the answer was not in the right shape`);
+          return parsed.data;
+        }),
+      );
     },
 
     async *chat({ system, messages, signal }) {
-      const response = await call(
-        {
-          model: config.model,
-          stream: true,
-          max_completion_tokens: 2000,
-          messages: [{ role: 'system', content: system }, ...messages],
-        },
-        AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
+      const response = await withSpare((model) =>
+        call(
+          {
+            model,
+            stream: true,
+            max_completion_tokens: 2000,
+            messages: [{ role: 'system', content: system }, ...messages],
+          },
+          AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT)]),
+        ),
       );
       const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
       try {
@@ -127,7 +139,7 @@ export function groq(config: GroqConfig): AiService {
             if (!line.startsWith('data:')) continue;
             const event = readJson(line.slice(5)) as
               { error?: { message?: string }; choices?: { delta?: { content?: string } }[] } | undefined;
-            if (event?.error) throw new AiFailure('down', `Groq ${config.model}: ${event.error.message}`);
+            if (event?.error) throw new AiFailure('down', `Groq: ${event.error.message}`);
             const words = event?.choices?.[0]?.delta?.content;
             if (words) yield words;
           }
