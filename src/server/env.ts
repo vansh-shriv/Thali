@@ -62,17 +62,28 @@ export const env = {
     const clientSecret = read('GOOGLE_CLIENT_SECRET');
     return clientId && clientSecret ? { clientId, clientSecret } : null;
   },
+  /** Photo and text estimates, and the coach. If both keys are set, Claude is used. */
   get ai() {
-    const key = read('ANTHROPIC_API_KEY');
-    return key
-      ? {
-          key,
-          model: read('AI_MODEL') ?? 'claude-haiku-5-5',
-          /** Requests a day for one person, and for everyone together */
-          dailyLimit: Number(read('AI_DAILY_LIMIT') ?? 40) || 0,
-          dailyTotal: Number(read('AI_DAILY_TOTAL') ?? 500) || 0,
-        }
-      : null;
+    const claude = read('ANTHROPIC_API_KEY');
+    const key = claude ?? read('GROQ_API_KEY');
+    if (!key) return null;
+    const service = claude ? ('claude' as const) : ('groq' as const);
+    const usual = {
+      claude: { model: 'claude-haiku-5-5', photoModel: undefined, dailyLimit: 40, dailyTotal: 500 },
+      // The free plan allows about 100 requests a day for each of the two models
+      groq: { model: 'openai/gpt-oss-120b', photoModel: 'qwen/qwen3.8-27b', dailyLimit: 20, dailyTotal: 200 },
+    }[service];
+    const model = read('AI_MODEL') ?? usual.model;
+    return {
+      service,
+      key,
+      model,
+      photoModel: read('AI_PHOTO_MODEL') ?? usual.photoModel ?? model,
+      url: read('GROQ_BASE_URL') ?? 'https://api.groq.com/openai/v1',
+      /** Requests a day for one person, and for everyone together */
+      dailyLimit: Number(read('AI_DAILY_LIMIT') ?? usual.dailyLimit) || 0,
+      dailyTotal: Number(read('AI_DAILY_TOTAL') ?? usual.dailyTotal) || 0,
+    };
   },
   get foodDataUrl() {
     return read('OPEN_FOOD_FACTS_URL') ?? 'https://world.openfoodfacts.org';
