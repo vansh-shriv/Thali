@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { askCoach, estimateMeal } from '../src/server/ai';
+import { estimateMeal } from '../src/server/ai';
 import { PHOTOS, TEXTS } from './meals';
 
 const say = (...a: unknown[]) => console.log('>>', ...a);
@@ -19,6 +19,7 @@ globalThis.fetch = async (url, init) => {
     const j = (await response.clone().json()) as { usage?: { prompt_tokens: number; completion_tokens: number }; error?: { message: string; code?: string; failed_generation?: string } };
     last.ms = Date.now() - started;
     last.tokens = j.usage && `${j.usage.prompt_tokens}+${j.usage.completion_tokens}`;
+    last.cached = (j.usage as never as { prompt_tokens_details?: { cached_tokens?: number } })?.prompt_tokens_details?.cached_tokens;
     if (j.error) say('API error', response.status, j.error.code, j.error.message.replace(/org_\w+/g, 'org').slice(0, 400), (j.error.failed_generation ?? '').slice(0, 300));
   }
   return response;
@@ -30,7 +31,9 @@ const list = (items: Items) => items.map((i) => `${i.name} [${i.qty} ${i.unit}, 
 const median = (a: number[]) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)];
 const pct = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 100)}%`;
 
-async function photos(label: string, names: string[], gap: number) {
+/** Waits until the minute's allowance has room for another request of about `need` tokens */
+const room = async (need: number) => sleep(Math.max(0, ((need - (Number(String(last.left).split('/')[0]) || 0)) / 133) * 1000) + 1200);
+async function photos(label: string, names: string[], need: number) {
   let found = 0, wanted = 0, inside = 0, done = 0;
   const errors: number[] = [];
   for (const [n, must, low, expected, high, protein] of PHOTOS) {
@@ -41,7 +44,7 @@ async function photos(label: string, names: string[], gap: number) {
       found += hits; wanted += must.length; inside += +(kcal >= low && kcal <= high); done++; errors.push(kcal / expected - 1);
       say(`${label} ${n}: ${kcal} kcal (expected ${expected}, ${low}-${high}) ${pct(kcal / expected - 1)} ${kcal >= low && kcal <= high ? 'OK' : 'OUT'}, protein ${total(items, 'protein')} (${protein}), found ${hits}/${must.length} :: ${list(items)} ::`, JSON.stringify(last));
     }
-    await sleep(gap);
+    await room(need);
   }
   say(`${label} SUMMARY photos ${done}, foods found ${found}/${wanted}, inside range ${inside}/${done}, median error ${pct(median(errors.map(Math.abs)))}, mean lean ${pct(errors.reduce((a, b) => a + b, 0) / errors.length)}`);
 }
@@ -62,20 +65,15 @@ async function texts(label: string, gap: number) {
 async function main() {
   say('key present:', Boolean(process.env.GROQ_API_KEY), 'claude:', Boolean(process.env.ANTHROPIC_API_KEY));
   if (!process.env.GROQ_API_KEY) return;
-  const all = PHOTOS.map((p) => p[0]);
-  await Promise.all([
-    (async () => {
-      const none = await estimateMeal({ text: '', photo: photo('notfood') }).catch((e) => e.message);
-      say('not food:', JSON.stringify(none), JSON.stringify(last));
-      await sleep(26_000);
-      await photos('A', all, 26_000);
-    })(),
-    (async () => {
-      await sleep(3000);
-      await texts('T', 14_000);
-      const answer = await askCoach('You are the coach inside Thali, a weight loss tracker. Answer in plain, friendly English, under 130 words, with no markdown, headings or lists. Suggest specific Indian vegetarian foods.', [{ role: 'user', content: 'I am hungry at night. What can I have?' }], new AbortController().signal).then((s) => new Response(s).text(), (e) => `FAILED ${e.message}`);
-      say('coach:', answer.replace(/\s+/g, ' '), JSON.stringify(last));
-    })(),
-  ]);
+  const phase = process.env.PHASE ?? 'tune';
+  if (phase === 'tune') {
+    await texts('T2', 20_000);
+    const tuning = ['dosa', 'idli13', 'poha', 'rajma', 'chole', 'paratha', 'roti-dal', 'north'];
+    await photos('B', tuning, 4500);
+    tweak = (body) => body.model === 'qwen/qwen3.8-27b' && (body.reasoning_effort = 'low');
+    await photos('C-low', ['poha', 'rajma', 'chole', 'paratha', 'north'], 5500);
+  } else {
+    await photos('HELD', ['pavbhaji', 'samosa', 'khichdi', 'dhokla', 'gulab', 'dalchawal', 'idli1', 'vadapav'], 4500);
+  }
 }
 main().catch((e) => say('CRASH', e)).finally(() => say('ALL DONE'));
