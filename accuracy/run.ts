@@ -96,8 +96,8 @@ async function main() {
   for (const n of ['paratha', 'dosa', 'pavbhaji', 'north', 'roti-dal', 'chole']) { await one(n); await sleep(24000); }
   await one('pavbhaji', 'pav bhaji with 5 pav');
   await sleep(24000);
-  TEXTS.splice(0, TEXTS.length, ...TEXTS.filter(([t]) => /banana|subah|aloo paratha|bhature|rajma/.test(t)), ['Pav bhaji with 3 pav, extra butter', 610, 15]);
-  await texts('SPARE', 24000);
+  TEXTS.splice(0, TEXTS.length, ['Pav bhaji with 3 pav, extra butter', 610, 15]);
+  await texts('SPARE', 1000);
   // The usual model, once its day has room again
   tweak = () => {};
   stubborn = true;

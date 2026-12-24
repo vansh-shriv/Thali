@@ -104,7 +104,7 @@ export function groq(config: GroqConfig): AiService {
               { role: 'system', content: system },
               {
                 role: 'user',
-                content: seen ? `${text}\n\nThe photo, in the words of someone who looked at it:\n${seen}` : text,
+                content: seen ? `The photo, in the words of someone who looked at it:\n${seen}\n\n${text}` : text,
               },
             ],
             response_format: {

@@ -8,7 +8,7 @@ import type { Db } from './db';
 import { env } from './env';
 import { groq } from './groq';
 import { HttpError } from './http';
-import { mealRead, READ_MEAL, toMealItems } from './meal-reader';
+import { CHECK_PHOTO, mealRead, READ_MEAL, toMealItems } from './meal-reader';
 import { aiUsage } from './schema';
 
 function settings() {
@@ -100,7 +100,7 @@ export async function estimateMeal({ text, photo }: z.infer<typeof estimateReque
   const found = await service()
     .answer({
       system: READ_MEAL,
-      text: text ? `What I ate: ${text}` : 'Estimate the meal in this photo.',
+      text: [text && `What I ate: ${text}`, photo && CHECK_PHOTO].filter(Boolean).join('\n\n'),
       photo,
       schema: mealRead,
     })
