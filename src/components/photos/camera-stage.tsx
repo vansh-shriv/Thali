@@ -1,16 +1,17 @@
 'use client';
 
 import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from 'react';
-import { askTilt, asksForTilt, watchTilt } from '../../client/body/booth';
+import { asksForTilt, askTilt, watchTilt } from '../../client/body/booth';
+import { findBody } from '../../client/body/models';
 import { POSES, type PoseId } from '../../client/body/poses';
-import { PhotoSession, type NewShots } from '../../client/body/session';
+import type { NewShots } from '../../client/body/booth';
+import { instructions, PhotoSession } from '../../client/body/session';
 import { photoSettings, TIMERS } from '../../client/body/settings';
-import { usePhotos } from '../app-provider';
-import { Button, cx, Icon, IconButton, type IconName } from '../ui';
+import { useToast } from '../toaster';
+import { Button, cx, Icon, IconButton } from '../ui';
 import {
   isPhone,
-  Lines,
-  Outline,
+  Lens,
   ROUND,
   Side,
   SIDE,
@@ -19,15 +20,13 @@ import {
   STAGE_BUTTON,
   StageBottom,
   StageFoot,
+  StagePair,
   StageTop,
   StageWords,
-  StoredPhoto,
   usePhotoSettings,
 } from './parts';
 
 type Props = {
-  /** The day the photos are for. The last photo before it can be shown inside the outline. */
-  date: string;
   /** To take one side again */
   only?: PoseId;
   /** Gets the photos that were taken. If the camera was closed early, those are the ones up to then. */
@@ -35,14 +34,19 @@ type Props = {
   onFail: (why: 'blocked' | 'none') => void;
 };
 
-export function CameraStage({ date, only, onDone, onFail }: Props) {
+/** Finds the person in the picture, draws a boundary around them, and takes one side after another without a touch */
+export function CameraStage({ only, onDone, onFail }: Props) {
   const settings = usePhotoSettings();
-  const { list } = usePhotos();
+  const toast = useToast();
   const [phone] = useState(isPhone);
   const [leaning, setLeaning] = useState(false);
-  const [session] = useState(() => new PhotoSession());
+  /** An iPhone only tells how it is held after a question */
+  const [asks, setAsks] = useState(asksForTilt);
+  const [shape, setShape] = useState(9 / 16);
+  const [session] = useState(() => new PhotoSession(findBody));
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot, session.getSnapshot);
   const video = useRef<HTMLVideoElement>(null);
+  const over = useRef<HTMLCanvasElement>(null);
 
   const leave = () => onDone(session.shots);
   const onLeave = useEffectEvent(leave);
@@ -51,7 +55,7 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
   useEffect(() => {
     let gone = false;
     session
-      .open(video.current!, camera, () => onLeave())
+      .open(video.current!, over.current!, camera, () => onLeave())
       .catch((error: unknown) => {
         if (!gone) onFailed(error instanceof DOMException && error.name === 'NotAllowedError' ? 'blocked' : 'none');
       });
@@ -67,22 +71,27 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
   }, []);
 
   const order = only ? [only] : settings.poses;
-  const pose = state.pose ?? order[0];
-  const last = list.findLast((photo) => photo.pose === pose && photo.date < date)?.date;
+  const [first] = order;
+  useEffect(() => session.show(first), [session, first]);
+  // Without the finder nobody can tell when to take a photo, so then there is no "Auto"
+  const timer = settings.timer || (state.finder === 'off' ? 10 : 0);
   const start = async () => {
     // If a photo cannot be taken, what there is so far is still worth keeping
-    if (await session.start(order, settings.timer).catch(() => true)) leave();
+    if (await session.start(order, timer).catch(() => true)) leave();
   };
   const stop = () => (state.done.length ? leave() : session.stop());
-
-  let words = 'Start the timer, then step back until your head and feet touch the lines.';
-  if (!state.ready) words = 'Allow the camera to begin';
-  else if (state.running) words = state.say;
-  else if (leaning) words = 'Stand the phone more upright.';
-  else if (state.sleepy && phone) words += ' Set your screen to stay on for a minute, or it may go dark halfway.';
+  const showLevel = async () => {
+    const yes = await askTilt();
+    setAsks(false);
+    if (!yes) toast('The level is not available here. Photos work without it');
+  };
+  const reshape = () => {
+    const { videoWidth, videoHeight } = video.current!;
+    if (videoWidth) setShape(videoWidth / videoHeight);
+  };
 
   return (
-    <Stage label="Camera" onClose={leave}>
+    <Stage label="Camera" full onClose={leave}>
       <StageTop close="Close the camera" onClose={leave}>
         <Sides label="Sides to take">
           {POSES.filter((p) => !only || p.id === only).map(({ id }) => {
@@ -91,7 +100,7 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
             return (
               <Side
                 key={id}
-                look={state.running && id === pose ? 'now' : !on ? 'off' : done ? 'done' : 'on'}
+                look={state.running && id === state.pose && !done ? 'now' : !on ? 'off' : done ? 'done' : 'on'}
                 aria-pressed={on}
                 disabled={state.running || Boolean(only)}
                 onClick={() => photoSettings.toggle(id)}
@@ -104,148 +113,121 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
         </Sides>
       </StageTop>
 
-      <div className="photo-stage-middle">
-        <div className="photo-frame">
-          <div className={cx('absolute inset-0', state.mirrored && '-scale-x-100')}>
-            <video
-              ref={video}
-              muted
-              playsInline
-              aria-label="Camera view"
-              className="absolute inset-0 size-full object-cover"
-            />
-            {last && settings.last && (
-              <StoredPhoto
-                date={last}
-                pose={pose}
-                alt=""
-                className="absolute inset-0 size-full object-cover opacity-35"
-              />
-            )}
-            <Outline pose={pose} guide />
-          </div>
-          <Lines />
-          {phone && state.ready && !state.running && <Level onLean={setLeaning} />}
-          {state.count > 0 && <Countdown turn={state.turn} count={state.count} />}
-          {last && (
-            <Corner
-              icon="eye"
-              label="Last photo"
-              on={settings.last}
-              className="right-2.5"
-              onClick={() => photoSettings.set({ last: !settings.last })}
-            />
-          )}
-          {state.taken && <span className="photo-flash" />}
-        </div>
-      </div>
+      <Lens
+        shape={shape}
+        mirrored={state.mirrored}
+        over={over}
+        picture={
+          <video ref={video} muted playsInline aria-label="Camera view" onLoadedMetadata={reshape} onResize={reshape} />
+        }
+      >
+        {phone && state.ready && !state.running && <Level onLean={setLeaning} onSeen={() => setAsks(false)} />}
+        {state.running && !state.taken && <Signs {...state} />}
+        {state.taken && <span className="photo-flash" />}
+      </Lens>
 
       <StageFoot>
-        <StageWords large={state.running}>{words}</StageWords>
+        <StageWords large={state.running}>{instructions(state, timer, leaning)}</StageWords>
         {state.ready && !state.running && (
           <div role="group" aria-label="Timer" className="flex justify-center gap-1.5">
-            {TIMERS.map((seconds) => (
+            {TIMERS.filter((seconds) => seconds || state.finder !== 'off').map((seconds) => (
               <button
                 key={seconds}
                 type="button"
-                aria-pressed={seconds === settings.timer}
+                aria-pressed={seconds === timer}
                 onClick={() => photoSettings.set({ timer: seconds })}
                 className={cx(
-                  'min-h-10.5 min-w-13 touch-manipulation rounded-full px-2.5 text-[15px]',
-                  seconds === settings.timer ? 'bg-white font-semibold text-[#0f1612]' : 'bg-white/18 font-medium',
+                  'min-h-10.5 min-w-0 flex-[0_1_58px] touch-manipulation rounded-full px-0.5 text-[15px] whitespace-nowrap',
+                  seconds === timer ? 'bg-white font-semibold text-[#0f1612]' : 'bg-white/18 font-medium',
                 )}
               >
-                {seconds} s
+                {seconds ? `${seconds} s` : 'Auto'}
               </button>
             ))}
           </div>
         )}
       </StageFoot>
-      <StageBottom>
-        {state.ready && !state.running && (
-          <>
-            {phone && (
-              <IconButton
-                icon="flip"
-                label="Switch camera"
-                className={ROUND}
-                onClick={() => photoSettings.set({ camera: camera === 'user' ? 'environment' : 'user' })}
-              />
-            )}
-            <Button tone="sun" className={STAGE_BUTTON} onClick={() => void start()}>
-              Start timer
-            </Button>
-          </>
-        )}
-        {state.running && (
+      {state.hint ? (
+        <StagePair>
           <Button tone="sun" className={STAGE_BUTTON} onClick={stop}>
             Stop
           </Button>
-        )}
-      </StageBottom>
+          <Button
+            tone="plain-on-field"
+            className={cx(STAGE_BUTTON, 'bg-white/18')}
+            onClick={() => session.takeAnyway()}
+          >
+            Take it anyway
+          </Button>
+        </StagePair>
+      ) : (
+        <StageBottom>
+          {state.running ? (
+            <Button tone="sun" className={STAGE_BUTTON} onClick={stop}>
+              Stop
+            </Button>
+          ) : (
+            state.ready && (
+              <>
+                {phone && (
+                  <IconButton
+                    icon="flip"
+                    label="Switch camera"
+                    className={ROUND}
+                    onClick={() => photoSettings.set({ camera: camera === 'user' ? 'environment' : 'user' })}
+                  />
+                )}
+                <Button tone="sun" className={STAGE_BUTTON} onClick={() => void start()}>
+                  {timer ? 'Start timer' : 'Start'}
+                </Button>
+                {phone && asks && (
+                  <IconButton
+                    icon="level"
+                    label="Show if the phone stands straight"
+                    className={ROUND}
+                    onClick={() => void showLevel()}
+                  />
+                )}
+              </>
+            )
+          )}
+        </StageBottom>
+      )}
     </Stage>
   );
 }
 
-/** Large enough to read from across a room */
-const Countdown = ({ turn, count }: { turn: string; count: number }) => (
+/** Large enough to read from across a room, next to the head and not over the body */
+const Signs = ({ turn, hint, count }: { turn: string; hint: string; count: number }) => (
   <div
     className={cx(
-      'pointer-events-none absolute inset-0 grid place-items-center text-shadow-[0_2px_20px_#000a]',
-      turn && 'bg-linear-to-b from-[#08120dd9] via-[#08120d8c] via-34% to-transparent to-62%',
+      'pointer-events-none absolute inset-0 flex items-start gap-3 px-4.5 pt-[calc(4rem+env(safe-area-inset-top))] font-semibold text-shadow-[0_2px_18px_#000a]',
+      turn && !hint && count > 0 && 'bg-linear-to-b from-[#08120de0] via-[#08120d99] via-40% to-transparent to-70%',
     )}
   >
-    {turn && (
-      <p className="absolute inset-x-[5%] top-[8.5%] grid justify-items-center gap-1 text-center text-[8.5cqw] leading-[1.15] font-semibold text-balance">
-        <Icon name="turn" className="size-[15cqw]" />
-        {turn}
-      </p>
+    {hint ? (
+      <p className="text-[min(12cqw,9cqh)] leading-[1.12] text-balance">{hint}</p>
+    ) : (
+      count > 0 && (
+        <>
+          {turn && (
+            <p className="grid flex-1 justify-items-start gap-1.5 text-[min(8.6cqw,6cqh)] leading-[1.12] text-balance">
+              <Icon name="turn" className="size-[1.7em]" />
+              {turn}
+            </p>
+          )}
+          <b className="ml-auto text-[min(38cqw,27cqh)] leading-[0.86] font-semibold tracking-tighter">{count}</b>
+        </>
+      )
     )}
-    <b className="text-[62cqw] leading-none font-semibold tracking-tighter">{count}</b>
   </div>
 );
 
-/** A small button in a lower corner of the frame, clear of the figure */
-function Corner({
-  icon,
-  label,
-  on,
-  className,
-  onClick,
-}: {
-  icon: IconName;
-  label: string;
-  on?: boolean;
-  className: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      aria-pressed={on}
-      onClick={onClick}
-      className={cx(
-        'absolute bottom-[7.5%] flex min-h-10 touch-manipulation items-center gap-1.5 rounded-full bg-[#0f1612]/70 px-3 text-[13px] font-medium',
-        on && 'text-[#9df0c4]',
-        className,
-      )}
-    >
-      <Icon name={icon} className="size-5" />
-      <span className="photo-corner-label">{label}</span>
-    </button>
-  );
-}
-
-/**
- * A line that stays level while the phone tilts, and turns green when the two agree. It moves many times a second, so it
- * goes around React. An iPhone only tells how it is held after a question, so there it waits to be asked for.
- */
-function Level({ onLean }: { onLean: (leaning: boolean) => void }) {
+/** A line that stays level while the phone tilts, and turns green when the two agree. It moves many times a second, so it goes around React. */
+function Level({ onLean, onSeen }: { onLean: (leaning: boolean) => void; onSeen: () => void }) {
   const box = useRef<HTMLDivElement>(null);
-  const [ask, setAsk] = useState(asksForTilt);
-  const [refused, setRefused] = useState(false);
   const tell = useEffectEvent(onLean);
+  const tellSeen = useEffectEvent(onSeen);
 
   useEffect(() => {
     let [level, leaning, seen] = [false, false, false];
@@ -255,7 +237,7 @@ function Level({ onLean }: { onLean: (leaning: boolean) => void }) {
       if (!seen) {
         seen = true;
         line.hidden = false;
-        setAsk(false);
+        tellSeen();
       }
       // A little slack in both directions, so that neither flickers
       level = Math.abs(roll) < (level ? 2.5 : 1.8);
@@ -271,18 +253,8 @@ function Level({ onLean }: { onLean: (leaning: boolean) => void }) {
   }, []);
 
   return (
-    <>
-      <div ref={box} hidden className="photo-level">
-        <i />
-      </div>
-      {ask && !refused && (
-        <Corner
-          icon="level"
-          label="Level"
-          className="left-2.5"
-          onClick={() => void askTilt().then((yes) => setRefused(!yes))}
-        />
-      )}
-    </>
+    <div ref={box} hidden className="photo-level">
+      <i />
+    </div>
   );
 }

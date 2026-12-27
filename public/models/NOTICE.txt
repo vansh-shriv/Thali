@@ -1,0 +1,14 @@
+The files in this directory are machine learning models that run in the browser, on the device. They find where a body is
+in a picture, so that progress photos line up. Both are made by Google and shared under the Apache License 2.0, which is
+in LICENSE.txt.
+
+1/joints.json, 1/joints.bin
+  MoveNet SinglePose Lightning, version 4
+  https://tfhub.dev/google/movenet/singlepose/lightning/4
+
+1/shape.json, 1/shape.bin
+  MediaPipe Selfie Segmentation
+  https://github.com/google-ai-edge/mediapipe
+
+They were converted to the TensorFlow.js format, with weights of 16 bits, by Vladimir Mandic
+(https://github.com/vladmandic). Here only the files were renamed.

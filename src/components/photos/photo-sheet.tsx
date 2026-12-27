@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, type ReactNode } from 'react';
-import { inOrder, openPicture } from '../../client/body/booth';
+import { useEffect, useState, type ReactNode } from 'react';
+import { inOrder, matchShots, openPicture, type NewShots } from '../../client/body/booth';
+import type { Step } from '../../client/body/lining';
+import { findBody } from '../../client/body/models';
 import { isVideo } from '../../client/body/moments';
 import { poseOf, POSES, type PoseId } from '../../client/body/poses';
-import type { NewShots } from '../../client/body/session';
 import { photoSettings, TIMERS } from '../../client/body/settings';
 import { isAppleMobile } from '../../client/install';
 import { formatDate } from '../../core/dates';
@@ -12,15 +13,19 @@ import { useApp, usePhotos } from '../app-provider';
 import { FileBox, FileTile, tile } from '../sheets/photo-picker';
 import { useToast } from '../toaster';
 import { Button, buttonClass, cx, ErrorText, Icon, Segmented, Sheet } from '../ui';
-import { Aligner, type NewPhoto } from './aligner';
+import { Aligner } from './aligner';
 import { CameraStage } from './camera-stage';
 import { FilmStage } from './film-stage';
+import { LineUp } from './line-up';
 import { BlobPhoto, count, isPhone, Outline, SIDE, Stage, usePhotoSettings, WITH_YEAR } from './parts';
 
 const ALL = POSES.map((pose) => pose.id);
 const EITHER = 'image/*,video/*';
 type FullScreen =
-  { kind: 'camera'; only?: PoseId } | { kind: 'align'; photos: NewPhoto[] } | { kind: 'film'; file: File };
+  | { kind: 'camera'; only?: PoseId }
+  | { kind: 'line-up'; steps: Step[] }
+  | { kind: 'by-hand'; step: Step }
+  | { kind: 'film'; file: File };
 
 export const NO_ROOM = (
   <p className="text-mute">
@@ -45,6 +50,12 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
   // Where a page cannot use the camera, the photos come from the camera app, the gallery or a video instead
   const [live, setLive] = useState(() => Boolean(navigator.mediaDevices?.getUserMedia));
   const [picked, setPicked] = useState<PoseId | null>(null);
+  // Getting the finder ready takes a moment, so that starts before anybody waits for it
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const soon = setTimeout(() => void findBody().catch(() => {}), 500);
+    return () => clearTimeout(soon);
+  }, [status]);
 
   const saved = list.filter((photo) => photo.date === date).map((photo) => photo.pose);
   const taken = Object.keys(shots).length;
@@ -63,7 +74,7 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
   const save = async () => {
     setBusy(true);
     try {
-      await photos.save(date, Object.fromEntries(Object.entries(shots).map(([id, shot]) => [id, shot.photo])));
+      await photos.save(date, shots);
     } catch (error) {
       setBusy(false);
       return setProblem(
@@ -90,11 +101,11 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
     if (video) return setStage({ kind: 'film', file: video });
     const free = poses.filter((id) => !shots[id] && !saved.includes(id));
     const sides = picked && files.length === 1 ? [picked] : free.length >= files.length ? free : ALL;
-    const found: NewPhoto[] = [];
+    const found: Step[] = [];
     for (const source of inOrder(files)) {
       if (found.length === sides.length) break;
       try {
-        found.push({ pose: sides[found.length], source, picture: await openPicture(source) });
+        found.push({ pose: sides[found.length], photo: { source, picture: await openPicture(source) } });
       } catch {
         setProblem(
           files.length > 1
@@ -103,12 +114,24 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
         );
       }
     }
-    if (found.length) setStage({ kind: 'align', photos: found });
+    if (found.length) setStage({ kind: 'line-up', steps: found });
+  };
+  /** New photos go into the sheet. If one has no legs in it, the others leave them out as well. */
+  const put = (all: NewShots) => {
+    setStage(null);
+    setShots(all);
+    void matchShots(all).then(
+      (better) =>
+        setShots((now) => {
+          const still = Object.entries(better).filter(([id, shot]) => now[id as PoseId]?.source === shot.source);
+          return still.length ? { ...now, ...Object.fromEntries(still) } : now;
+        }),
+      () => {},
+    );
   };
   const keep = (fresh: NewShots) => {
     const all = { ...shots, ...fresh };
-    setStage(null);
-    setShots(all);
+    put(all);
     // Without a camera that goes around, the next side is offered right away
     const next = poses.find((id) => !all[id] && !saved.includes(id)) ?? ALL.find((id) => !all[id]) ?? null;
     setPicked(live || Object.keys(fresh).length > 1 ? null : next);
@@ -206,7 +229,7 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
             <h3 className="font-semibold">{poseOf(picked).name}</h3>
             <p className="mt-0.5 mb-3 text-mute">
               {shot
-                ? 'Move it until the body fits the outline, or take another one.'
+                ? 'Lined up by itself. If it is not quite right, line it up by hand.'
                 : saved.includes(picked)
                   ? 'Saved for this day. A new photo replaces it.'
                   : poseOf(picked).stand}
@@ -218,8 +241,12 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
                   onClick={() =>
                     void openPicture(shot.source).then((picture) =>
                       setStage({
-                        kind: 'align',
-                        photos: [{ pose: picked, source: shot.source, picture, view: shot.view }],
+                        kind: 'by-hand',
+                        step: {
+                          pose: picked,
+                          photo: { source: shot.source, picture },
+                          place: { view: shot.view, part: shot.part },
+                        },
                       }),
                     )
                   }
@@ -252,11 +279,11 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
             )}
           </section>
         ) : taken > 0 ? (
-          <p className="text-mute">Tap a photo to line it up with the outline, take it again or remove it.</p>
+          <p className="text-mute">Tap a photo to line it up by hand, take it again or remove it.</p>
         ) : (
           <>
             {live ? (
-              <WithTimer />
+              <WithTimer phone={phone} />
             ) : phone ? (
               <WithVideo onFiles={(files) => void add(files)}>{gallery}</WithVideo>
             ) : (
@@ -292,11 +319,9 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
 
       {stage?.kind === 'camera' && (
         <CameraStage
-          date={date}
           only={stage.only}
           onDone={(fresh) => {
-            setStage(null);
-            setShots({ ...shots, ...fresh });
+            put({ ...shots, ...fresh });
             if (Object.keys(fresh).length) setPicked(null);
           }}
           onFail={(why) => {
@@ -312,9 +337,24 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
           }}
         />
       )}
-      {stage?.kind === 'align' && (
+      {stage?.kind === 'line-up' && (
+        <LineUp
+          steps={stage.steps}
+          onClose={() => setStage(null)}
+          onDone={(fresh, found) => {
+            keep(fresh);
+            if (found)
+              setTip(
+                Object.keys(fresh).length > 1
+                  ? 'You were found in all of them, and they are lined up.'
+                  : 'You were found in it, and it is lined up.',
+              );
+          }}
+        />
+      )}
+      {stage?.kind === 'by-hand' && (
         <Stage label="Line it up" onClose={() => setStage(null)}>
-          <Aligner photos={stage.photos} onClose={() => setStage(null)} onDone={keep} />
+          <Aligner steps={[stage.step]} onClose={() => setStage(null)} onDone={keep} />
         </Stage>
       )}
       {stage?.kind === 'film' && (
@@ -344,8 +384,8 @@ const Tips = ({ phone }: { phone: boolean }) => (
       <b>Same place, same light.</b> Daylight from the front works best.
     </li>
     <li>
-      <b>{phone ? 'Phone upright' : 'Camera'} at hip height,</b> about 2.5 metres away
-      {phone && '. Lean it against something steady'}.
+      <b>{phone ? 'Phone upright' : 'Camera'} at chest height,</b> about a metre away. Your legs do not have to be in
+      the picture.
     </li>
     <li>
       <b>Fitted clothes you feel good in,</b> the same kind each time.
@@ -353,16 +393,16 @@ const Tips = ({ phone }: { phone: boolean }) => (
   </ul>
 );
 
-const TIMES = TIMERS.map((value) => ({ value, label: `${value} s` }));
+const TIMES = TIMERS.map((value) => ({ value, label: value ? `${value} s` : 'Auto' }));
 /** For someone who is alone and has a camera that this page can use */
-function WithTimer() {
+function WithTimer({ phone }: { phone: boolean }) {
   const { timer } = usePhotoSettings();
   return (
     <section>
       <h3 className="font-semibold">Alone? Use the timer</h3>
       <p className="mt-0.5 mb-3 text-mute">
-        Start it and step back. It counts down, takes the photo, and a voice tells you when to turn for the next side.
-        Turn the volume up.
+        {phone ? 'Lean the phone against something and step' : 'Step'} back until your head and hips are in the picture.
+        The camera finds you and draws a line around you. A voice tells you when to turn, so turn the volume up.
       </p>
       <Segmented
         label="Timer"
@@ -370,6 +410,7 @@ function WithTimer() {
         value={timer}
         onChange={(value) => photoSettings.set({ timer: value })}
       />
+      <p className="mt-2 text-sm text-mute">Auto takes the photo as soon as you are in the picture.</p>
     </section>
   );
 }

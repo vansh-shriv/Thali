@@ -41,6 +41,11 @@ export default function Privacy() {
         of them, happens on your device as well.
       </p>
       <p>
+        To line the photos up, the app has to know where you are in the picture. Two small programs that recognise
+        shoulders, hips and the outline of a body work that out. They are downloaded from this site once and run on your
+        device, so no picture leaves it for that. They do not recognise who you are, and what they find is not kept.
+      </p>
+      <p>
         You can save them as a file, and delete one day or all of them. When you sign out, you choose whether they stay
         on the device. Someone else who signs in there does not see them in the app. Deleting your account deletes them
         from the device you do it on.

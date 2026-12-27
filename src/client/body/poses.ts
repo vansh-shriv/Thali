@@ -63,7 +63,29 @@ export function turn(from: PoseId, to: PoseId): string {
   return ['Stay as you are', 'Quarter turn to your right', 'Turn around', 'Quarter turn to your left'][quarters];
 }
 
-/** Where the head begins, the chin ends and the feet stand, as parts of the height */
-export const HEAD = 10.5 / 160;
-export const CHIN = 30 / 160;
-export const FEET = 152 / 160;
+/**
+ * How much of the body a photo shows. From the head to the thighs fits into a small room, with the phone on a table. The
+ * whole body needs about two metres more. Both are windows on the box of the outlines, so one can be cut out of the other.
+ */
+export type Part = 'upper' | 'whole';
+export const WINDOW: Record<Part, { x: number; y: number; w: number; h: number }> = {
+  upper: { x: 17, y: 4, w: 56, h: (56 * 16) / 9 },
+  whole: { x: 0, y: 0, w: 90, h: 160 },
+};
+/** Which piece of a photo of the whole body shows only the upper body, in parts of the photo */
+export const UPPER = {
+  x: WINDOW.upper.x / WINDOW.whole.w,
+  y: WINDOW.upper.y / WINDOW.whole.h,
+  size: WINDOW.upper.w / WINDOW.whole.w,
+};
+/** What photos have in common: the whole body only if all of them show it */
+export const inCommon = (parts: (Part | undefined)[]): Part => (parts.includes('upper') ? 'upper' : 'whole');
+/** How far down a photo a height in the outline's box is, from 0 at the top to 1 at the bottom */
+export const down = (y: number, part: Part) => (y - WINDOW[part].y) / WINDOW[part].h;
+
+/** Heights in the outline's box: where the chin ends, and the middle of the shoulder joints and of the hip joints */
+export const CHIN = 30;
+export const SHOULDERS = 38;
+export const HIPS = 79;
+/** How far to the right those joints are. Seen from the side, a body is not in the middle of its outline. */
+export const across = (id: PoseId) => ({ front: 45, back: 45, left: 47.5, right: 42.5 })[id];

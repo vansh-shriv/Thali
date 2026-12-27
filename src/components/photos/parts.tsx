@@ -7,9 +7,11 @@ import {
   useState,
   useSyncExternalStore,
   type ButtonHTMLAttributes,
+  type CSSProperties,
   type ReactNode,
+  type Ref,
 } from 'react';
-import { FEET, HEAD, poseOf, type PoseId } from '../../client/body/poses';
+import { down, HIPS, poseOf, SHOULDERS, WINDOW, type Part, type PoseId } from '../../client/body/poses';
 import { photoSettings } from '../../client/body/settings';
 import { useApp } from '../app-provider';
 import { cx } from '../style';
@@ -27,12 +29,13 @@ export const isPhone = () => window.matchMedia('(pointer: coarse)').matches;
 export const usePhotoSettings = () =>
   useSyncExternalStore(photoSettings.subscribe, photoSettings.get, photoSettings.get);
 
-/** The figure to stand in. As a guide, everything around it is darker. */
-export function Outline({ pose, guide }: { pose: PoseId; guide?: boolean }) {
+/** The figure of a side. As a guide for lining up, everything around it is darker. */
+export function Outline({ pose, guide, part = 'upper' }: { pose: PoseId; guide?: boolean; part?: Part }) {
   const { body, inside, flip } = poseOf(pose);
+  const { x, y, w, h } = WINDOW[part];
   return (
     <svg
-      viewBox="0 0 90 160"
+      viewBox={`${x} ${y} ${w} ${h}`}
       aria-hidden="true"
       className="absolute inset-0 size-full fill-none stroke-current stroke-[1.1]"
       strokeLinejoin="round"
@@ -48,25 +51,25 @@ export function Outline({ pose, guide }: { pose: PoseId; guide?: boolean }) {
     </svg>
   );
 }
-/** Where the head and the feet belong */
-export const Lines = () =>
+/** Where the shoulders and the hips belong */
+export const Lines = ({ part }: { part: Part }) =>
   [
-    { at: HEAD, label: 'Top of head' },
-    { at: FEET, label: 'Feet' },
+    { at: SHOULDERS, label: 'Shoulders' },
+    { at: HIPS, label: 'Hips' },
   ].map(({ at, label }) => (
     <span
       key={label}
-      style={{ top: `${at * 100}%` }}
+      style={{ top: `${down(at, part) * 100}%` }}
       className="photo-mark pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-white/55 px-2.5 py-1 text-xs leading-tight font-medium"
     >
       {label}
     </span>
   ));
 
-type PictureProps = { alt: string; className?: string };
+type PictureProps = { alt: string; className?: string; style?: CSSProperties };
 
 /** A photo that is in memory. Its address is given back when it leaves the screen. */
-export function BlobPhoto({ blob, alt, className }: PictureProps & { blob: Blob }) {
+export function BlobPhoto({ blob, alt, className, style }: PictureProps & { blob: Blob }) {
   const image = useRef<HTMLImageElement>(null);
   useLayoutEffect(() => {
     const url = URL.createObjectURL(blob);
@@ -74,7 +77,7 @@ export function BlobPhoto({ blob, alt, className }: PictureProps & { blob: Blob 
     return () => URL.revokeObjectURL(url);
   }, [blob]);
   // eslint-disable-next-line @next/next/no-img-element -- it is on this device, so there is nothing to optimise
-  return <img ref={image} alt={alt} draggable={false} className={className} />;
+  return <img ref={image} alt={alt} draggable={false} className={className} style={style} />;
 }
 /** A photo from the library, read when it comes on the screen */
 export function StoredPhoto({ date, pose, ...props }: PictureProps & { date: string; pose: PoseId }) {
@@ -95,19 +98,33 @@ export function StoredPhoto({ date, pose, ...props }: PictureProps & { date: str
 
 /**
  * Fills the screen, above the panel that opened it. Like the panels it is a native dialog, so Escape and the Android back
- * gesture close it.
+ * gesture close it. With `full` the picture fills it as well, and everything else lies on top.
  */
-export function Stage({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+export function Stage({
+  label,
+  full,
+  onClose,
+  children,
+}: {
+  label: string;
+  full?: boolean;
+  onClose: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
     const dialog = ref.current!;
     if (!dialog.open) dialog.showModal();
+    // Without this the close button has the focus, and some phones draw a ring around it
+    dialog.focus({ preventScroll: true });
     return () => dialog.close();
   }, []);
   return (
     <dialog
       ref={ref}
       aria-label={label}
+      tabIndex={-1}
+      data-full={full || undefined}
       onCancel={(e) => {
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
@@ -119,6 +136,35 @@ export function Stage({ label, onClose, children }: { label: string; onClose: ()
     </dialog>
   );
 }
+
+/**
+ * What a camera sees, or a photo, with the boundary of the body drawn over it. Both have the same shape, so they are cut in
+ * the same way when they fill the screen.
+ */
+export const Lens = ({
+  shape,
+  mirrored,
+  over,
+  picture,
+  children,
+}: {
+  /** How wide the picture is for its height */
+  shape: number;
+  mirrored?: boolean;
+  over: Ref<HTMLCanvasElement>;
+  picture: ReactNode;
+  children?: ReactNode;
+}) => (
+  <div className="photo-stage-middle">
+    <div className="photo-frame" style={{ '--shape': shape } as CSSProperties}>
+      <div className={cx('photo-lens', mirrored && '-scale-x-100')}>
+        {picture}
+        <canvas ref={over} aria-hidden="true" />
+      </div>
+      {children}
+    </div>
+  </div>
+);
 
 /** The top of a full screen: a way out, and the sides or a title */
 export const StageTop = ({ close, onClose, children }: { close: string; onClose: () => void; children: ReactNode }) => (
@@ -156,7 +202,7 @@ export const Side = ({
 );
 /** What to do, with one row of controls below it. It keeps its height, or the picture above would jump. */
 export const StageFoot = ({ children }: { children: ReactNode }) => (
-  <div className="grid min-h-27 content-center gap-2.5">{children}</div>
+  <div className="photo-stage-foot grid min-h-27 content-center gap-2.5">{children}</div>
 );
 export const StageWords = ({ large, children }: { large?: boolean; children: ReactNode }) => (
   <p
@@ -171,6 +217,10 @@ export const StageBottom = ({ children }: { children?: ReactNode }) => (
   <div className="mx-auto grid min-h-13 w-full max-w-105 grid-cols-[1fr_auto_1fr] items-center justify-items-center gap-3">
     {children}
   </div>
+);
+/** Two buttons next to each other instead */
+export const StagePair = ({ children }: { children: ReactNode }) => (
+  <div className="flex min-h-13 justify-center gap-3">{children}</div>
 );
 export const STAGE_BUTTON = 'col-start-2 min-h-13 min-w-34 rounded-full';
 export const ROUND = 'size-12 rounded-full bg-white/18';

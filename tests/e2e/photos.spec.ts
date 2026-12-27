@@ -2,7 +2,11 @@ import { readFile } from 'node:fs/promises';
 import type { Locator, Page } from '@playwright/test';
 import { accessible, createAccount, expect, newEmail, NOW, plan, push, signIn, test, TODAY } from './helpers';
 
-/** The browser shows a test picture in place of a camera. The countdown runs on a clock that can be moved on. */
+/**
+ * The browser shows a test picture in place of a camera. The countdown runs on a clock that can be moved on. The page
+ * cannot use the graphics card, as in some old browsers, so there is no body finder but an outline to stand in. See
+ * finder.spec.ts for the finder.
+ */
 test.use({
   permissions: ['camera'],
   launchOptions: {
@@ -10,6 +14,18 @@ test.use({
     args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
   },
 });
+test.beforeEach(({ page }) =>
+  page.addInitScript(() => {
+    for (const { prototype } of [HTMLCanvasElement, OffscreenCanvas]) {
+      const real = prototype.getContext as (kind: string, ...rest: unknown[]) => unknown;
+      Object.assign(prototype, {
+        getContext(this: HTMLCanvasElement | OffscreenCanvas, kind: string, ...rest: unknown[]) {
+          return kind.includes('webgl') ? null : real.call(this, kind, ...rest);
+        },
+      });
+    }
+  }),
+);
 
 const PICTURE = 'public/icons/icon-512.png';
 /** A drawn person who walks up, stands still on each side and walks away, and the seconds of standing still */
@@ -77,11 +93,11 @@ test('takes all four sides in one go, and sends them nowhere', async ({ app, isM
   await expect(app.getByRole('heading', { name: 'Alone? Use the timer' })).toBeVisible();
   await app.getByRole('button', { name: 'Open the camera' }).click();
   const camera = app.getByRole('dialog', { name: 'Camera' });
-  await expect(
-    camera.getByText('Start the timer, then step back until your head and feet touch the lines.'),
-  ).toBeVisible();
+  await expect(camera.getByText('Start the timer, then step back until your body fits the outline.')).toBeVisible();
   await expect(camera.getByRole('button', { name: 'Switch camera' })).toHaveCount(isMobile ? 1 : 0);
-  await expect(camera.getByRole('button', { name: 'Last photo' })).toHaveCount(0);
+  // Nobody can tell when to take a photo without the finder
+  await expect(camera.getByRole('button', { name: 'Auto' })).toHaveCount(0);
+  await expect(camera).toBeFocused();
   const track = await camera
     .getByLabel('Camera view')
     .evaluateHandle((video) => ((video as HTMLVideoElement).srcObject as MediaStream).getTracks()[0]);
@@ -230,7 +246,7 @@ test('picks the photos out of a video of someone who is alone', async ({ app, is
     expect(time, side).toBeLessThan(to);
   }
 
-  // Someone who turned the other way swaps two sides. Each side can have another moment, and one size is for all.
+  // Someone who turned the other way swaps two sides. Each side can have another moment and another size.
   const [left, right] = [await at('Left'), await at('Right')];
   await stage.getByRole('button', { name: 'Swap sides' }).click();
   expect([await at('Left'), await at('Right')]).toEqual([right, left]);
@@ -247,8 +263,6 @@ test('picks the photos out of a video of someone who is alone', async ({ app, is
   const photos = Object.values(await kept(app));
   expect(new Set(photos.map(({ hash }) => hash)).size).toBe(4);
   for (const { width, height } of photos) expect(width / height).toBeCloseTo(9 / 16, 2);
-  const settings = await app.evaluate(() => JSON.parse(localStorage.getItem('thali:photos')!) as { fit: object });
-  expect(settings.fit).toEqual({ zoom: expect.closeTo(2 ** 0.1), x: 0, y: 0 });
 });
 
 test('a video that cannot be read, or is closed halfway, changes nothing', async ({ app }) => {
@@ -387,7 +401,7 @@ test('a backup brings the photos to another device', async ({ app, browser, emai
   await signIn(other, email);
   const page = await other.newPage();
   await page.goto('/progress');
-  await expect(page.getByText('They stay on this device.', { exact: false })).toBeVisible();
+  await expect(page.getByText('They stay on this device and are never uploaded.')).toBeVisible();
   const restore = page.getByLabel('Photo backup');
   await restore.setInputFiles({ name: 'x.zip', mimeType: 'application/zip', buffer: Buffer.from('nothing') });
   await expect(page.getByText('That file could not be read')).toBeVisible();

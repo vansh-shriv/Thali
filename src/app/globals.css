@@ -194,6 +194,9 @@ dialog[open] {
   background: #0f1612;
   color: #fff;
   user-select: none;
+  &:focus {
+    outline: none;
+  }
 }
 .photo-stage[open] {
   display: grid;
@@ -207,6 +210,44 @@ dialog[open] {
   & > * {
     height: min(100cqh, 100cqw * 16 / 9);
     border-radius: 1rem;
+  }
+}
+/* The picture fills the screen, and everything else lies on top. At most a sixth of it is cut off for that. */
+.photo-stage[data-full] {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  & > .photo-stage-middle {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+  }
+  & > .photo-stage-middle > * {
+    aspect-ratio: auto;
+    width: min(100cqw, 120cqh * var(--shape));
+    height: min(100cqh, 120cqw / var(--shape));
+    border-radius: 0;
+  }
+  & > .photo-stage-foot {
+    align-self: end;
+    align-content: end;
+    text-shadow: 0 1px 12px #000c;
+  }
+}
+.photo-lens {
+  position: absolute;
+  inset: 0;
+  & > video,
+  & > canvas {
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* Darker where there are words and buttons on it */
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(#08120dbf, #08120d00 150px, #08120d00 calc(100% - 270px), #08120de6);
   }
 }
 .photo-level {
@@ -249,11 +290,6 @@ dialog[open] {
 @keyframes photo-flash {
   0% {
     opacity: 0.95;
-  }
-}
-@container (max-width: 310px) {
-  .photo-corner-label {
-    display: none;
   }
 }
 @container (max-height: 360px) {

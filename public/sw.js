@@ -4,6 +4,8 @@
  */
 const PAGES = 'thali-pages-1';
 const FILES = 'thali-files-1';
+/** The body finder's models, about 5 MB. They have a version in their address, so a new one needs a new name here. */
+const MODELS = 'thali-models-1';
 const SHELL = ['/today', '/eat', '/move', '/progress', '/settings', '/setup'];
 const MAX_FILES = 250;
 const SLOW = 4000;
@@ -12,7 +14,7 @@ self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) =>
   event.waitUntil(
     (async () => {
-      for (const name of await caches.keys()) if (name !== PAGES && name !== FILES) await caches.delete(name);
+      for (const name of await caches.keys()) if (![PAGES, FILES, MODELS].includes(name)) await caches.delete(name);
       await self.clients.claim();
     })(),
   ),
@@ -26,6 +28,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/_next/static/') || url.pathname.endsWith('.wasm')) return event.respondWith(file(request));
+  if (url.pathname.startsWith('/models/')) return event.respondWith(file(request, MODELS));
   if (request.mode === 'navigate') {
     if (SHELL.includes(url.pathname)) event.respondWith(page(request, url.pathname));
     else if (url.pathname === '/') event.respondWith(fetch(request).catch(() => kept('/today')));
@@ -36,8 +39,8 @@ self.addEventListener('fetch', (event) => {
 });
 
 /** Hashed files never change, so the first copy is good forever */
-async function file(request) {
-  const cache = await caches.open(FILES);
+async function file(request, name = FILES) {
+  const cache = await caches.open(name);
   const hit = await cache.match(request, { ignoreVary: true });
   if (hit) return hit;
   const response = await fetch(request);

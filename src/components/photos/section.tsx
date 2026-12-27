@@ -69,10 +69,13 @@ export function ProgressPhotos() {
             <>
               <div className="space-y-1.5">
                 <p>
-                  One set a day from the front, the sides and the back. An outline shows you where to stand, so the
-                  photos line up and later play as one smooth film.
+                  One set a day from the front, the sides and the back. The camera finds you and lines up every photo by
+                  itself, so that they later play as one smooth film. From your head to your hips is enough.
                 </p>
-                <p className="text-mute">They stay on this device. They are never uploaded, and no AI looks at them.</p>
+                <p className="text-mute">
+                  They stay on this device and are never uploaded. What finds you in the picture runs on this device
+                  too.
+                </p>
                 {isAppleMobile() && !isInstalled() && (
                   <p>
                     <b className="font-semibold">On an iPhone, first add Thali to your home screen</b> (Share, then “Add

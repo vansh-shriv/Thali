@@ -1,7 +1,7 @@
 import { isRealDate } from '../../core/dates';
 import { CENTRED, openPicture, placeShot } from './booth';
-import type { PoseId } from './poses';
-import { forgetShots, openShots, type ShotInfo, type Shots } from './shots';
+import type { Part, PoseId } from './poses';
+import { forgetShots, fromName, nameOf, openShots, type NewPhoto, type ShotInfo, type Shots } from './shots';
 import { readZip, writeZip, type Entry } from './zip';
 
 export type PhotoSnapshot = {
@@ -15,8 +15,6 @@ export type PhotoSnapshot = {
 export const NO_PHOTOS: PhotoSnapshot = { status: 'opening', list: [], backedUpAt: 0 };
 
 const NAME = (userId: string) => `thali-photos-${userId}`;
-const IN_BACKUP = /(\d{4}-\d\d-\d\d) (front|left|back|right)\.jpe?g$/i;
-
 /**
  * One person's progress photos on this device. They are never sent to the server: this file, and everything it uses,
  * makes no request at all. Each account has a library of its own, so two people who share a browser cannot see each
@@ -77,7 +75,7 @@ export class PhotoLibrary {
 
   get = async (date: string, pose: PoseId) => this.db?.get(date, pose);
 
-  async save(date: string, photos: Partial<Record<PoseId, Blob>>) {
+  async save(date: string, photos: Partial<Record<PoseId, NewPhoto>>) {
     await this.change((db) => db.save(date, photos));
     // Asks the browser not to clear them when the device runs low on space. It may say no, and nothing depends on it.
     void navigator.storage?.persist?.().catch(() => {});
@@ -92,9 +90,9 @@ export class PhotoLibrary {
     // The time it began: a photo that is added while the file is being made is not in it
     const began = Date.now();
     const file = await writeZip(
-      entries.map(({ date, pose }) => ({
-        name: `${date} ${pose}.jpg`,
-        read: async () => (await this.get(date, pose)) ?? new Blob(),
+      entries.map((entry) => ({
+        name: nameOf(entry),
+        read: async () => (await this.get(entry.date, entry.pose)) ?? new Blob(),
       })),
     );
     const saved = await give(file);
@@ -107,27 +105,27 @@ export class PhotoLibrary {
     const { list, backedUpAt } = this.snapshot;
     const clean = list.every((photo) => photo.at <= backedUpAt);
     const here = new Set(list.map(({ date, pose }) => `${date} ${pose}`));
-    const days = new Map<string, Map<PoseId, Entry>>();
+    const days = new Map<string, Map<PoseId, { entry: Entry; part: Part }>>();
     let known = 0;
     for (const file of files)
       for (const entry of await readZip(file)) {
-        const [, date, side] = IN_BACKUP.exec(entry.name) ?? [];
-        if (!date || !isRealDate(date) || date > today) continue;
-        const pose = side.toLowerCase() as PoseId;
+        const said = fromName(entry.name);
+        if (!said || !isRealDate(said.date) || said.date > today) continue;
+        const { date, pose, part } = said;
         if (here.has(`${date} ${pose}`)) known++;
-        else (days.get(date) ?? days.set(date, new Map()).get(date)!).set(pose, entry);
+        else (days.get(date) ?? days.set(date, new Map()).get(date)!).set(pose, { entry, part });
       }
 
     let added = 0;
     for (const [date, sides] of days) {
-      const photos: Partial<Record<PoseId, Blob>> = {};
-      for (const [pose, entry] of sides) {
+      const photos: Partial<Record<PoseId, NewPhoto>> = {};
+      for (const [pose, { entry, part }] of sides) {
         const photo = await entry.read();
         const picture = await openPicture(photo);
         // Another program may have made it larger or cut it differently
         const { naturalWidth: width, naturalHeight: height } = picture;
         const fits = height <= 1440 && Math.abs(width / height - 9 / 16) < 0.01;
-        photos[pose] = fits ? photo : (await placeShot(photo, CENTRED, picture)).photo;
+        photos[pose] = fits ? { photo, part } : await placeShot(photo, { view: CENTRED, part }, picture);
       }
       await this.save(date, photos);
       added += sides.size;

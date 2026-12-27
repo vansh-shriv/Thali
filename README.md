@@ -29,7 +29,7 @@ Open http://localhost:3000 and create an account. Your data is saved in the `.da
 - **Eat**: a week of vegetarian meals that fit your calories, each of which you can swap.
 - **Move**: activities and two full-body workouts that remember your weights. Half of what you burn is added back.
 - **Progress**: a trend line that ignores daily noise, a forecast with a range, and a weekly check-in that adjusts your target.
-- **Progress photos**: front, back and both sides inside an outline, on your own: a timer of up to 30 seconds, a voice that says when to turn, and your last photo to line up with. Or film yourself while you turn, and the photos are picked out of the video. Compare two days with a slider, or play them all as a film and save it as a video. They stay on the device and are never uploaded.
+- **Progress photos**: front, back and both sides, on your own. The camera finds you, draws a line around you and says what to do until your upper body is in the picture. A timer or "Auto" takes the photo, a voice says when to turn, and all photos are lined up by themselves. Photos from the gallery and a video of you turning work too. Compare two days with a slider, or play them all as a film and save it as a video. They stay on the device and are never uploaded.
 - **Yours**: accounts with a password or Google, sync between devices, offline use, spreadsheet and backup downloads, import, light and dark, and account deletion.
 
 ## Commands

@@ -1,4 +1,4 @@
-import { CHIN, poseOf, type PoseId } from './poses';
+import { CHIN, down, inCommon, poseOf, UPPER, type Part, type PoseId } from './poses';
 
 /** A day that has photos, with the weight to show for it */
 export type FilmDay = { date: string; kg: number | null };
@@ -58,18 +58,22 @@ const pageFont = () => getComputedStyle(document.body).fontFamily;
 export const loadFilmFont = () =>
   Promise.all([500, 600, 700].map((weight) => document.fonts.load(`${weight} 40px ${pageFont()}`))).catch(() => []);
 
-/** The photos of many days, one melting into the next, while the date and the weight move along */
+/**
+ * The photos of many days, one melting into the next, while the date and the weight move along. `partOf` says how much of
+ * the body a photo shows, or gives null when there is none.
+ */
 export function makeFilm(
   canvas: HTMLCanvasElement,
   allDays: FilmDay[],
   poses: PoseId[],
-  has: (date: string, pose: PoseId) => boolean,
+  partOf: (date: string, pose: PoseId) => Part | null,
   load: Load,
 ): Film {
   const days = pickDays(allDays);
   const dates = days.map((d) => d.date);
   const { step, run, total } = timing(days.length);
-  const photos = poses.map((pose) => standIns(dates, (date) => has(date, pose)));
+  const photos = poses.map((pose) => standIns(dates, (date) => partOf(date, pose) !== null));
+  const part = inCommon(photos.flatMap((days, p) => days.map((date) => partOf(date, poses[p]) ?? undefined)));
   const places = boxes(poses.length);
   const screen = canvas.getContext('2d')!;
   let g = screen;
@@ -88,7 +92,15 @@ export function makeFilm(
       const fresh: { image?: ImageBitmap | null } = {};
       open.set(key, (entry = fresh));
       void load(date, pose)
-        .then((photo) => (photo ? createImageBitmap(photo, { resizeWidth: wide, resizeHeight: high }) : null))
+        .then(async (photo) => {
+          const size = { resizeWidth: wide, resizeHeight: high };
+          if (!photo || part === partOf(date, pose)) return photo ? createImageBitmap(photo, size) : null;
+          const whole = await createImageBitmap(photo);
+          const [w, h] = [whole.width, whole.height];
+          return createImageBitmap(whole, UPPER.x * w, UPPER.y * h, UPPER.size * w, UPPER.size * h, size).finally(() =>
+            whole.close(),
+          );
+        })
         .catch(() => null)
         .then((opened) => {
           if (open.get(key) === fresh) fresh.image = opened;
@@ -132,18 +144,19 @@ export function makeFilm(
   const [tiny, veil] = [document.createElement('canvas'), document.createElement('canvas')];
   [tiny.width, tiny.height, veil.width, veil.height] = [9, 4, 90, 40];
   const [small, soft] = [tiny.getContext('2d')!, veil.getContext('2d')!];
+  const [solid, end] = [down(CHIN + 4, part), down(CHIN + 12, part)];
   /**
    * Blurs the whole width from the top down to below the chin, so it also covers a head that is not quite in the outline.
    * It only starts to fade below that.
    */
   const cover = (x: number, y: number, w: number, h: number) => {
-    const high = h * (CHIN + 0.075);
+    const high = h * end;
     small.drawImage(g.canvas, x, y, w, high, 0, 0, 9, 4);
     soft.globalCompositeOperation = 'copy';
     soft.imageSmoothingQuality = 'high';
     soft.drawImage(tiny, 0, 0, 90, 40);
     soft.globalCompositeOperation = 'destination-in';
-    const fade = soft.createLinearGradient(0, 40 * ((CHIN + 0.025) / (CHIN + 0.075)), 0, 40);
+    const fade = soft.createLinearGradient(0, 40 * (solid / end), 0, 40);
     fade.addColorStop(0, '#000');
     fade.addColorStop(1, '#0000');
     soft.fillStyle = fade;

@@ -15,8 +15,8 @@ import {
   type Player,
   type Video,
 } from '../../client/body/film';
-import { poseOf, POSES, type PoseId } from '../../client/body/poses';
-import type { ShotInfo } from '../../client/body/shots';
+import { poseOf, POSES, UPPER, type Part, type PoseId } from '../../client/body/poses';
+import type { NewPhoto, ShotInfo } from '../../client/body/shots';
 import { handOver, savesByShare } from '../../client/transfer';
 import { formatDate } from '../../core/dates';
 import { kg, num } from '../../core/format';
@@ -31,6 +31,9 @@ const ALL = POSES.map((pose) => pose.id);
 export const daysWith = (list: ShotInfo[], pose?: PoseId) => [
   ...new Set(list.filter((photo) => !pose || photo.pose === pose).map((photo) => photo.date)),
 ];
+/** How much of the body each photo shows */
+const partsOf = (list: ShotInfo[]) =>
+  new Map(list.map(({ date, pose, part }) => [`${date} ${pose}`, part ?? 'whole'] as const));
 /** The sides that have photos from more than one day */
 export const playable = (list: ShotInfo[]) => ALL.filter((pose) => daysWith(list, pose).length > 1);
 
@@ -112,7 +115,8 @@ function TooFew({ what }: { what: string }) {
 type Source = {
   days: FilmDay[];
   poses: PoseId[];
-  has: (date: string, pose: PoseId) => boolean;
+  /** How much of the body the photo of a day shows, or null if there is none */
+  partOf: (date: string, pose: PoseId) => Part | null;
   load: (date: string, pose: PoseId) => Promise<Blob | undefined>;
 };
 
@@ -126,13 +130,13 @@ function Play({ example }: { example?: boolean }) {
   if (!sides.length) return <TooFew what="play" />;
 
   const dates = daysWith(list, side === 'all' ? undefined : side);
-  const here = new Set(list.map((photo) => `${photo.date} ${photo.pose}`));
+  const here = partsOf(list);
   const source: Source = example
-    ? { days: EXAMPLE, poses: side === 'all' ? ALL : [side], has: () => true, load: examplePhoto }
+    ? { days: EXAMPLE, poses: side === 'all' ? ALL : [side], partOf: () => 'whole', load: examplePhoto }
     : {
         days: dates.map((date) => ({ date, kg: weightOn(date) })),
         poses: side === 'all' ? sides : [side],
-        has: (date, pose) => here.has(`${date} ${pose}`),
+        partOf: (date, pose) => here.get(`${date} ${pose}`) ?? null,
         load: photos.get,
       };
   return (
@@ -167,7 +171,7 @@ function FilmView({
   name: string | null;
   children: ReactNode;
 }) {
-  const [{ days, poses, has, load }] = useState(initialSource);
+  const [{ days, poses, partOf, load }] = useState(initialSource);
   const canvas = useRef<HTMLCanvasElement>(null);
   const running = useRef<{ film: Film; player: Player } | null>(null);
   const [seconds, setSeconds] = useState(1);
@@ -180,7 +184,7 @@ function FilmView({
     let gone = false;
     void loadFilmFont().then(() => {
       if (gone) return;
-      const film = makeFilm(canvas.current!, days, poses, has, load);
+      const film = makeFilm(canvas.current!, days, poses, partOf, load);
       Object.assign(film.look, currentLook());
       const player = makePlayer(film, (now, on) => {
         setTime(now);
@@ -195,7 +199,7 @@ function FilmView({
       running.current?.player.stop();
       running.current = null;
     };
-  }, [days, poses, has, load]);
+  }, [days, poses, partOf, load]);
   useEffect(() => {
     if (!running.current) return;
     Object.assign(running.current.film.look, look);
@@ -382,7 +386,16 @@ function Compare() {
     const { left, width } = box.getBoundingClientRect();
     setWipe(Math.max(0, Math.min(100, ((x - left) / width) * 100)));
   };
-  const picture = 'absolute inset-0 size-full object-cover';
+  const [parts, picture] = [partsOf(list), 'absolute inset-0 size-full object-cover'];
+  const [before, after] = [from, to].map((date) => parts.get(`${date} ${side}`));
+  // Next to a photo without the legs, one of the whole body shows only what the other one has too
+  const closer = (part?: Part) =>
+    part === 'whole' && before !== after
+      ? {
+          transformOrigin: '0 0',
+          transform: `scale(${1 / UPPER.size}) translate(${-UPPER.x * 100}%, ${-UPPER.y * 100}%)`,
+        }
+      : undefined;
   const tag = 'absolute bottom-2.5 rounded-lg bg-[#0f1612]/70 px-2.25 py-0.5 text-[13px] font-medium';
   return (
     <Columns
@@ -403,6 +416,7 @@ function Compare() {
             pose={side}
             alt={`${poseOf(side).name}, ${formatDate(from, WITH_YEAR)}`}
             className={picture}
+            style={closer(before)}
           />
           <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${wipe}%)` }}>
             <StoredPhoto
@@ -410,6 +424,7 @@ function Compare() {
               pose={side}
               alt={`${poseOf(side).name}, ${formatDate(to, WITH_YEAR)}`}
               className={picture}
+              style={closer(after)}
             />
           </div>
           <span
@@ -458,8 +473,12 @@ function AllPhotos() {
   if (!days.length) return <p>No photos yet.</p>;
 
   const removeDay = async (date: string, sides: PoseId[]) => {
-    const old: Partial<Record<PoseId, Blob>> = {};
-    for (const pose of sides) old[pose] = await photos.get(date, pose);
+    const old: Partial<Record<PoseId, NewPhoto>> = {};
+    const parts = partsOf(list);
+    for (const pose of sides) {
+      const photo = await photos.get(date, pose);
+      if (photo) old[pose] = { photo, part: parts.get(`${date} ${pose}`)! };
+    }
     await photos.remove(date);
     toast(`Photos of ${formatDate(date, WITH_YEAR)} deleted`, () => void photos.save(date, old));
   };

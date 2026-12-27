@@ -35,7 +35,7 @@ const FACTS = [
   ],
   [
     'See the change, day by day',
-    'Take photos of your front, back and sides on your own: a timer counts down, a voice tells you when to turn, and an outline makes them line up. Later, play them as one film. They stay on your phone. Nothing is uploaded, and no AI looks at them.',
+    'Take photos of your front, back and sides on your own. The camera finds you in the picture, a voice tells you when to turn, and every photo is lined up by itself. Later, play them as one film. They stay on your phone, and nothing is uploaded.',
   ],
 ];
 const LIMITS = [

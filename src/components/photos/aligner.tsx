@@ -1,11 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react';
-import { CENTRED, drawView, placeShot, takeShot, type View } from '../../client/body/booth';
+import { drawView, MIDDLE, type NewShots, type View } from '../../client/body/booth';
+import { lineUp, match, photosOf, sizeOf, type Step } from '../../client/body/lining';
+import { findBody } from '../../client/body/models';
 import { makeReel } from '../../client/body/moments';
+import { moveTo } from '../../client/body/person';
 import type { PoseId } from '../../client/body/poses';
-import type { NewShots } from '../../client/body/session';
-import { photoSettings } from '../../client/body/settings';
 import { Button, cx, IconButton } from '../ui';
 import {
   isPhone,
@@ -26,7 +27,7 @@ import {
 const CORNER = 'absolute bottom-[7.5%] rounded-full bg-[#0f1612]/70';
 type Point = [x: number, y: number];
 const clamp = (x: number, low: number, high: number) => Math.max(low, Math.min(high, x));
-const [SMALLEST, LARGEST] = [0.5, 4];
+const [SMALLEST, LARGEST] = [0.3, 6];
 const ARROWS: Record<string, Point> = {
   ArrowLeft: [-1, 0],
   ArrowRight: [1, 0],
@@ -45,94 +46,101 @@ function zoom(view: View, by: number, [x, y]: Point = [0, 0]): View {
   const k = next / view.zoom;
   return { zoom: next, x: clamp(x + (view.x - x) * k, -2, 2), y: clamp(y + (view.y - y) * k, -2, 2) };
 }
-
-/** A photo that is not in the outline yet. Without a `view` it starts where the one before it was put. */
-export type NewPhoto = { pose: PoseId; source: Blob; picture: HTMLImageElement; view?: View };
-/** A video, and for each side the moment that shows it */
-export type NewFilm = { video: HTMLVideoElement; moments: { pose: PoseId; time: number }[] };
-type Step = { photo?: NewPhoto; time?: number; view?: View };
+type HandStep = Step & { byHand?: boolean };
+/** The picture of one side, taken over by another. If the body was lined up in it, it stays lined up. */
+const asPose = ({ place, sure, byHand, ...step }: HandStep, pose: PoseId): HandStep => ({
+  ...step,
+  pose,
+  sure,
+  byHand,
+  place: place && (sure || byHand) ? { ...place, view: moveTo(place.view, step.pose, pose, place.part) } : place,
+});
 
 /**
- * Moves and zooms pictures until the body fits the outline, so that photos from any camera line up with the others. For a
- * video, which is one picture that never moved, that is done once for all sides, and each side can have another moment.
+ * Moves and zooms pictures by hand until the shoulders and the hips are where the outline has them, for those in which
+ * they were not found, or not well. In a video each side can also have another moment.
  */
 export function Aligner({
-  photos = [],
-  film,
+  steps: given,
+  video = null,
+  start = 0,
   onDone,
   onClose,
 }: {
-  photos?: NewPhoto[];
-  film?: NewFilm;
+  steps: Step[];
+  video?: HTMLVideoElement | null;
+  /** The first one to look at */
+  start?: number;
   onDone: (shots: NewShots) => void;
   onClose: () => void;
 }) {
   const [phone] = useState(isPhone);
-  const poses = (film?.moments ?? photos).map(({ pose }) => pose);
-  const several = poses.length > 1;
-  const [steps, setSteps] = useState<Step[]>(() => {
-    const start = (several && photoSettings.get().fit) || CENTRED;
-    return film
-      ? film.moments.map(({ time }) => ({ time, view: start }))
-      : photos.map((photo, i) => ({ photo, view: photo.view ?? (i ? undefined : start) }));
-  });
-  const [at, setAt] = useState(0);
+  const [steps, setSteps] = useState<HandStep[]>(given);
+  const [at, setAt] = useState(start);
   const [busy, setBusy] = useState(false);
   /** Goes up whenever the video shows another moment */
   const [shown, setShown] = useState(0);
-  const [show] = useState(() => film && makeReel(film.video, () => setShown((n) => n + 1)));
+  const [show] = useState(() => video && makeReel(video, () => setShown((n) => n + 1)));
   const canvas = useRef<HTMLCanvasElement>(null);
   const fingers = useRef(new Map<number, Point>());
+  const several = steps.length > 1;
 
-  const { photo, time, view = CENTRED } = steps[at];
+  const { pose, photo, time, seen, sure, byHand, place = MIDDLE } = steps[at];
+  const { view, part } = place;
   useEffect(() => {
     if (time !== undefined) void show?.(time);
   }, [show, time]);
-  const picture = photo?.picture ?? film!.video;
+  const picture = photo?.picture ?? video!;
   useEffect(() => {
-    const size =
-      picture instanceof HTMLVideoElement
-        ? ([picture.videoWidth, picture.videoHeight] as const)
-        : ([picture.naturalWidth, picture.naturalHeight] as const);
+    const size = sizeOf(picture);
     if (size[0]) drawView(canvas.current!, picture, ...size, view);
   }, [picture, view, shown]);
+  // Another moment: the body has moved a little, so it is looked for again
+  useEffect(() => {
+    if (!video || !show || byHand || busy || time === seen) return;
+    let gone = false;
+    const look = async () => {
+      const finder = await findBody();
+      if (gone) return;
+      await show(time!);
+      const now = await lineUp(finder, { pose, time }, video);
+      if (gone || !now.place) return;
+      setSteps((all) => match(all.map((step, i) => (i === at ? { ...step, ...now } : step))));
+    };
+    const settled = setTimeout(() => void look().catch(() => {}), 250);
+    return () => {
+      gone = true;
+      clearTimeout(settled);
+    };
+  }, [video, show, at, pose, time, seen, byHand, busy]);
 
   const change = (by: (view: View) => View) =>
-    setSteps((all) => all.map((step, i) => (film || i === at ? { ...step, view: by(step.view ?? CENTRED) } : step)));
-  const setTime = (next: number) =>
-    !busy &&
-    setSteps((all) =>
-      all.map((step, i) => (i === at ? { ...step, time: clamp(next, 0, film!.video.duration) } : step)),
-    );
-  const go = (to: number) => {
-    if (busy) return;
-    setSteps((all) => all.map((step, i) => (i === to ? { ...step, view: step.view ?? view } : step)));
-    setAt(to);
-  };
-  // Someone turned to the left instead, or the phone saved a mirror image
-  const [left, right] = [poses.indexOf('left'), poses.indexOf('right')];
-  const swap = () =>
     !busy &&
     setSteps((all) =>
       all.map((step, i) => {
-        const other = all[i === left ? right : i === right ? left : i];
-        return i === at ? { ...other, view: other.view ?? view } : other;
+        if (i !== at) return step;
+        const old = step.place ?? MIDDLE;
+        return { ...step, place: { ...old, view: by(old.view) }, byHand: true };
       }),
+    );
+  const setTime = (next: number) =>
+    !busy &&
+    setSteps((all) => all.map((step, i) => (i === at ? { ...step, time: clamp(next, 0, video!.duration) } : step)));
+  const go = (to: number) => {
+    if (busy) return;
+    setSteps((all) => all.map((step, i) => (i === to ? { ...step, place: step.place ?? place } : step)));
+    setAt(to);
+  };
+  // Someone turned to the left instead, or the phone saved a mirror image
+  const [left, right] = (['left', 'right'] as const).map((id) => steps.findIndex((step) => step.pose === id));
+  const swap = () =>
+    !busy &&
+    setSteps((all) =>
+      all.map((step, i) => (i === left ? asPose(all[right], 'left') : i === right ? asPose(all[left], 'right') : step)),
     );
   const finish = async () => {
     setBusy(true);
-    const shots: NewShots = {};
-    let last = CENTRED;
-    for (const [i, step] of steps.entries()) {
-      last = step.view ?? last;
-      if (step.photo) shots[poses[i]] = await placeShot(step.photo.source, last, step.photo.picture);
-      else {
-        await show!(step.time!);
-        shots[poses[i]] = await takeShot(film!.video, last);
-      }
-    }
-    if (several) photoSettings.set({ fit: steps[0].view });
-    onDone(shots);
+    onDone(await photosOf(steps, video, show ?? undefined));
   };
 
   const inFrame = (frame: HTMLElement, [x, y]: Point): Point => {
@@ -172,9 +180,9 @@ export function Aligner({
       <StageTop close="Cancel" onClose={onClose}>
         {several ? (
           <Sides label="Sides">
-            {poses.map((pose, i) => (
-              <Side key={pose} look={i === at ? 'now' : 'on'} aria-current={i === at} onClick={() => go(i)}>
-                {SIDE[pose]}
+            {steps.map((step, i) => (
+              <Side key={step.pose} look={i === at ? 'now' : 'on'} aria-current={i === at} onClick={() => go(i)}>
+                {SIDE[step.pose]}
               </Side>
             ))}
           </Sides>
@@ -200,10 +208,17 @@ export function Aligner({
             onKeyDown={onKey}
           >
             <canvas ref={canvas} width={540} height={960} className="absolute inset-0 size-full" />
-            <Outline pose={poses[at]} guide />
-            <Lines />
+            {/* Someone who was found does not need the outline until they move the picture */}
+            {(!sure || byHand) && (
+              <>
+                <div className="opacity-40">
+                  <Outline pose={pose} part={part} guide />
+                </div>
+                <Lines part={part} />
+              </>
+            )}
           </div>
-          {film && (
+          {video && (
             <>
               <IconButton
                 icon="minus"
@@ -223,10 +238,11 @@ export function Aligner({
       </div>
       <StageFoot>
         <StageWords>
-          {film && at > 0
-            ? 'Slide if another moment is better.'
-            : `${phone ? 'Drag or pinch' : 'Drag and zoom'} until head and feet touch the lines.`}
-          {film && at === 0 && ' Slide for a better moment.'}
+          {!sure
+            ? `${phone ? 'Drag or pinch' : 'Drag and zoom'} until shoulders and hips touch the lines.`
+            : video
+              ? 'Slide if another moment is better.'
+              : 'You were found and lined up.'}
           {sideways && (
             <>
               {' Facing the wrong way? '}
@@ -241,21 +257,16 @@ export function Aligner({
           )}
         </StageWords>
         <div className="mx-auto flex w-full max-w-105 items-center gap-3">
-          {film ? (
+          {video ? (
             <>
-              <IconButton
-                icon="back"
-                label="A little earlier"
-                className={ROUND}
-                onClick={() => setTime(steps[at].time! - 0.2)}
-              />
+              <IconButton icon="back" label="A little earlier" className={ROUND} onClick={() => setTime(time! - 0.2)} />
               <input
                 type="range"
                 aria-label="Moment in the video"
                 min={0}
-                max={film.video.duration}
+                max={video.duration}
                 step={0.05}
-                value={steps[at].time}
+                value={time}
                 onChange={(e) => setTime(Number(e.target.value))}
                 className="h-11 min-w-0 flex-1 accent-sun"
               />
@@ -263,7 +274,7 @@ export function Aligner({
                 icon="forward"
                 label="A little later"
                 className={ROUND}
-                onClick={() => setTime(steps[at].time! + 0.2)}
+                onClick={() => setTime(time! + 0.2)}
               />
             </>
           ) : (
@@ -277,8 +288,8 @@ export function Aligner({
               <input
                 type="range"
                 aria-label="Zoom"
-                min={-1}
-                max={2}
+                min={-1.7}
+                max={2.5}
                 step={0.01}
                 value={Math.log2(view.zoom)}
                 onChange={(e) => {

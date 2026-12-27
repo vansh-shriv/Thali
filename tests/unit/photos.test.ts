@@ -6,21 +6,23 @@ import { PhotoLibrary } from '../../src/client/body/library';
 import { isVideo, stillMoments } from '../../src/client/body/moments';
 import { turn } from '../../src/client/body/poses';
 import { turningTime } from '../../src/client/body/session';
+import { fromName, nameOf } from '../../src/client/body/shots';
 import { photoSettings, TIMERS } from '../../src/client/body/settings';
 import { readZip, writeZip } from '../../src/client/body/zip';
 import { buildDay } from '../../src/core/log';
 import { trend, trendOn, waistNear } from '../../src/core/progress';
 
 const jpeg = (text: string) => new Blob([text], { type: 'image/jpeg' });
+const shot = (text: string) => ({ photo: jpeg(text), part: 'upper' as const });
 const text = async (blob: Blob | undefined) => blob && new TextDecoder().decode(await blob.arrayBuffer());
 
 describe('the photo library', () => {
   it('keeps the photos of each account apart, and only forgets the ones it is told to', async () => {
     const [mine, theirs] = [new PhotoLibrary('one'), new PhotoLibrary('two')];
     await Promise.all([mine.open(), theirs.open()]);
-    await mine.save('2026-12-01', { front: jpeg('f1'), back: jpeg('b1') });
-    await mine.save('2026-12-02', { front: jpeg('f2') });
-    await theirs.save('2026-12-01', { front: jpeg('other') });
+    await mine.save('2026-12-01', { front: shot('f1'), back: shot('b1') });
+    await mine.save('2026-12-02', { front: shot('f2') });
+    await theirs.save('2026-12-01', { front: shot('other') });
 
     expect(mine.getSnapshot().list.map((p) => `${p.date} ${p.pose} ${p.bytes}`)).toEqual([
       '2026-12-01 back 2',
@@ -28,7 +30,7 @@ describe('the photo library', () => {
       '2026-12-02 front 2',
     ]);
     expect(await text(await mine.get('2026-12-01', 'front'))).toBe('f1');
-    await mine.save('2026-12-01', { front: jpeg('again') });
+    await mine.save('2026-12-01', { front: shot('again') });
     expect(await text(await mine.get('2026-12-01', 'front'))).toBe('again');
     expect(await text(await mine.get('2026-12-01', 'back'))).toBe('b1');
 
@@ -46,20 +48,20 @@ describe('the photo library', () => {
   it('remembers what is backed up, and that a photo added later is not', async () => {
     const photos = new PhotoLibrary('three');
     await photos.open();
-    await photos.save('2026-12-01', { front: jpeg('one'), left: jpeg('two') });
+    await photos.save('2026-12-01', { front: shot('one'), left: shot('two') });
     let file: Blob | undefined;
     // Closing the share sheet without saving does not count
     expect(await photos.backUp(photos.getSnapshot().list, async () => false)).toBe(false);
     expect(photos.getSnapshot().backedUpAt).toBe(0);
     await photos.backUp(photos.getSnapshot().list, async (blob) => Boolean((file = blob)));
     const entries = await readZip(file!);
-    expect(entries.map((e) => e.name)).toEqual(['2026-12-01 front.jpg', '2026-12-01 left.jpg']);
+    expect(entries.map((e) => e.name)).toEqual(['2026-12-01 front upper.jpg', '2026-12-01 left upper.jpg']);
     expect(await text(await entries[1].read())).toBe('two');
 
     const { backedUpAt } = photos.getSnapshot();
     expect(backedUpAt).toBeGreaterThan(0);
     await new Promise((done) => setTimeout(done, 5));
-    await photos.save('2026-11-20', { front: jpeg('an older one') });
+    await photos.save('2026-11-20', { front: shot('an older one') });
     const fresh = photos.getSnapshot().list.filter((p) => p.at > backedUpAt);
     expect(fresh.map((p) => p.date)).toEqual(['2026-11-20']);
     photos.close();
@@ -78,7 +80,7 @@ describe('the photo library', () => {
     await photos.open();
     Object.assign(globalThis, { indexedDB });
     expect(photos.getSnapshot().status).toBe('blocked');
-    await expect(photos.save('2026-12-01', { front: jpeg('x') })).rejects.toThrow();
+    await expect(photos.save('2026-12-01', { front: shot('x') })).rejects.toThrow();
   });
 });
 
@@ -131,7 +133,8 @@ describe('taking photos', () => {
   });
 
   it('gives someone who needs a longer way back more time for the turns as well', () => {
-    expect(TIMERS.map(turningTime)).toEqual([4, 5, 6, 9, 12]);
+    expect(TIMERS.slice(1).map(turningTime)).toEqual([4, 5, 6, 9, 12]);
+    expect(turningTime(0)).toBe(6);
   });
 
   it('puts several photos in the order they were taken, unless they were copied all at once', () => {
@@ -148,6 +151,18 @@ describe('taking photos', () => {
   });
 });
 
+describe('the name of a photo in a backup', () => {
+  it('says which day and side it is, and how much of the body it shows', () => {
+    const upper = { date: '2026-12-27', pose: 'front', part: 'upper' } as const;
+    expect(nameOf(upper)).toBe('2026-12-27 front upper.jpg');
+    expect(fromName(nameOf(upper))).toEqual(upper);
+    // The first photos showed the whole body and do not say so
+    expect(nameOf({ date: '2026-12-27', pose: 'back' })).toBe('2026-12-27 back.jpg');
+    expect(fromName('My photos/2026-12-27 BACK.JPEG')).toEqual({ ...upper, pose: 'back', part: 'whole' });
+    expect(fromName('2026-12-27 dinner.jpg')).toBeNull();
+  });
+});
+
 describe('the timer that was chosen before', () => {
   afterEach(() => vi.unstubAllGlobals());
   const timer = async (saved: object) => {
@@ -156,6 +171,7 @@ describe('the timer that was chosen before', () => {
     return (await import('../../src/client/body/settings')).photoSettings.get().timer;
   };
   it('is kept, or becomes the next longer one there is', async () => {
+    expect(await timer({ timer: 0 })).toBe(0);
     expect(await timer({ timer: 5 })).toBe(5);
     expect(await timer({ timer: 15 })).toBe(20);
     expect(await timer({ timer: 99 })).toBe(10);

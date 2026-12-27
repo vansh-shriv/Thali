@@ -14,7 +14,7 @@ import {
 import { auth, rememberedUser } from '../client/auth';
 import { listenForInstall } from '../client/install';
 import { NO_PHOTOS, PhotoLibrary } from '../client/body/library';
-import type { NewShots } from '../client/body/session';
+import type { NewShots } from '../client/body/booth';
 import { EMPTY, Store, type Snapshot } from '../client/store';
 import { isoDate } from '../core/dates';
 import type { MealKey, Profile, RoutineKey } from '../core/types';

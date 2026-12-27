@@ -23,6 +23,9 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.18.0",
+    "@tensorflow/tfjs-backend-webgl": "4.22.0",
+    "@tensorflow/tfjs-converter": "4.22.0",
+    "@tensorflow/tfjs-core": "4.22.0",
     "barcode-detector": "3.2.5",
     "better-auth": "1.7.30",
     "drizzle-orm": "0.45.4",

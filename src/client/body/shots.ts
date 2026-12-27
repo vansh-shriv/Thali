@@ -1,12 +1,28 @@
-import type { PoseId } from './poses';
+import type { Part, PoseId } from './poses';
 
 /** What is known about a photo without opening it: its day, its size, and when it was put here */
-export type ShotInfo = { date: string; pose: PoseId; bytes: number; at: number };
+export type ShotInfo = {
+  date: string;
+  pose: PoseId;
+  /** The first photos showed the whole body and do not say so */
+  part?: Part;
+  bytes: number;
+  at: number;
+};
+export type NewPhoto = { photo: Blob; part: Part };
+/** Its name in a backup, such as `2026-12-27 front.jpg`, or `2026-12-27 front upper.jpg` when it has no legs in it */
+export const nameOf = ({ date, pose, part }: Pick<ShotInfo, 'date' | 'pose' | 'part'>) =>
+  `${date} ${pose}${part === 'upper' ? ' upper' : ''}.jpg`;
+/** What a name in a backup says, or null for a file that is not from here */
+export function fromName(name: string): { date: string; pose: PoseId; part: Part } | null {
+  const said = /(\d{4}-\d\d-\d\d) (front|left|back|right)( upper)?\.jpe?g$/i.exec(name);
+  return said && { date: said[1], pose: said[2].toLowerCase() as PoseId, part: said[3] ? 'upper' : 'whole' };
+}
 export type Shots = {
   list: () => Promise<ShotInfo[]>;
   get: (date: string, pose: PoseId) => Promise<Blob | undefined>;
   /** Saves the photos of one day together, or none of them. A pose that was there already is replaced. */
-  save: (date: string, photos: Partial<Record<PoseId, Blob>>) => Promise<void>;
+  save: (date: string, photos: Partial<Record<PoseId, NewPhoto>>) => Promise<void>;
   /** One day, or everything */
   remove: (date?: string) => Promise<void>;
   /** When the last backup was made. It lives next to the photos, so it cannot outlive them. */
@@ -51,12 +67,16 @@ export async function openShots(name: string): Promise<Shots> {
     async save(date, photos) {
       // Read first: a database transaction ends as soon as it has to wait for anything else
       const ready = await Promise.all(
-        Object.entries(photos).map(async ([pose, photo]) => ({ pose, data: await photo.arrayBuffer() })),
+        Object.entries(photos).map(async ([pose, { photo, part }]) => ({
+          pose,
+          part,
+          data: await photo.arrayBuffer(),
+        })),
       );
       const work = db.transaction(['info', 'photos'], 'readwrite');
-      for (const { pose, data } of ready) {
+      for (const { pose, part, data } of ready) {
         work.objectStore('photos').put(data, [date, pose]);
-        work.objectStore('info').put({ date, pose, bytes: data.byteLength, at: Date.now() });
+        work.objectStore('info').put({ date, pose, part, bytes: data.byteLength, at: Date.now() });
       }
       await finished(work);
     },
