@@ -1,9 +1,12 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { inOrder } from '../../src/client/body/booth';
 import { pickDays, standIns, timing } from '../../src/client/body/film';
 import { PhotoLibrary } from '../../src/client/body/library';
+import { isVideo, stillMoments } from '../../src/client/body/moments';
 import { turn } from '../../src/client/body/poses';
-import { photoSettings } from '../../src/client/body/settings';
+import { turningTime } from '../../src/client/body/session';
+import { photoSettings, TIMERS } from '../../src/client/body/settings';
 import { readZip, writeZip } from '../../src/client/body/zip';
 import { buildDay } from '../../src/core/log';
 import { trend, trendOn, waistNear } from '../../src/core/progress';
@@ -125,6 +128,111 @@ describe('taking photos', () => {
     expect(photoSettings.get().poses).toEqual(['right']);
     photoSettings.toggle('front');
     expect(photoSettings.get().poses).toEqual(['front', 'right']);
+  });
+
+  it('gives someone who needs a longer way back more time for the turns as well', () => {
+    expect(TIMERS.map(turningTime)).toEqual([4, 5, 6, 9, 12]);
+  });
+
+  it('puts several photos in the order they were taken, unless they were copied all at once', () => {
+    const file = (name: string, lastModified: number) => new File([], name, { lastModified });
+    const names = (files: File[]) => files.map(({ name }) => name).join('');
+    expect(names(inOrder([file('c', 90_000), file('a', 60_000), file('b', 75_000)]))).toBe('abc');
+    expect(names(inOrder([file('c', 60_900), file('a', 60_000), file('b', 60_400)]))).toBe('cab');
+  });
+
+  it('knows a video when it sees one', () => {
+    expect(isVideo(new File([], 'IMG_0001.MOV'))).toBe(true);
+    expect(isVideo(new File([], 'x', { type: 'video/mp4' }))).toBe(true);
+    expect(isVideo(new File([], 'movie.jpg', { type: 'image/jpeg' }))).toBe(false);
+  });
+});
+
+describe('the timer that was chosen before', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const timer = async (saved: object) => {
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify(saved) });
+    vi.resetModules();
+    return (await import('../../src/client/body/settings')).photoSettings.get().timer;
+  };
+  it('is kept, or becomes the next longer one there is', async () => {
+    expect(await timer({ timer: 5 })).toBe(5);
+    expect(await timer({ timer: 15 })).toBe(20);
+    expect(await timer({ timer: 99 })).toBe(10);
+    expect(await timer({})).toBe(10);
+  });
+});
+
+describe('the moments of a video', () => {
+  type Body = [place: number, size: number];
+  const [FRONT, SIDE, CLOSE, AWAY]: Body[] = [[200, 60], [200, 30], [200, 190], [-90, 60]]; // prettier-ignore
+  /** Draws a room as a row of dots with a body in it. A part that ends as it begins is someone standing still. */
+  const film = (...parts: [from: Body, to: Body, pictures: number][]) => {
+    const pictures: Float32Array[] = [];
+    const rests: [number, number][] = [];
+    let random = 7;
+    for (const [from, to, length] of parts) {
+      if (from === to) rests.push([pictures.length, pictures.length + length - 1]);
+      for (let i = 0; i < length; i++) {
+        const [place, size] = from.map((value, k) => value + ((to[k] - value) * i) / length);
+        pictures.push(
+          Float32Array.from({ length: 400 }, (_, at) => {
+            random = (random * 16807) % 2147483647;
+            return (Math.abs(at - place) < size ? 60 : -20) + (random % 5);
+          }),
+        );
+      }
+    }
+    return { pictures, rests };
+  };
+  /** For each moment, which of the rests it is in, counted from 0 */
+  const found = ({ pictures, rests }: ReturnType<typeof film>, count = 4) =>
+    stillMoments(pictures, count, 0.3).map((at) => rests.findIndex(([from, to]) => at >= from && at <= to));
+  /** The four sides, each for as many pictures as asked for, with turns in between */
+  const four = (still: number[], front = FRONT, side = SIDE, turn = 4): Parameters<typeof film> => [
+    [front, front, still[0]],
+    [front, side, turn],
+    [side, side, still[1]],
+    [side, front, turn],
+    [front, front, still[2]],
+    [front, side, turn],
+    [side, side, still[3]],
+  ];
+
+  it('are the ones when someone stood still, however long that was', () => {
+    expect(found(film([CLOSE, FRONT, 8], ...four([10, 10, 10, 10]), [SIDE, CLOSE, 8]))).toEqual([0, 1, 2, 3]);
+    expect(found(film([CLOSE, FRONT, 8], ...four([24, 6, 9, 7]), [SIDE, CLOSE, 8]))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('are found as well when someone is far away or turns slowly, so that little moves', () => {
+    const [far, farSide, left, right]: Body[] = [[200, 14], [200, 9], [-20, 14], [420, 14]]; // prettier-ignore
+    const sides = four([10, 10, 10, 10], far, farSide);
+    const again: Parameters<typeof film> = [[farSide, far, 4], [far, far, 9], [far, CLOSE, 10]]; // prettier-ignore
+    expect(found(film([CLOSE, far, 10], ...sides, ...again))).toEqual([0, 1, 2, 3]);
+    expect(found(film([left, left, 12], [left, far, 8], ...sides, [farSide, right, 8], [right, right, 9]))).toEqual([
+      1, 2, 3, 4,
+    ]);
+    const slow = four([10, 10, 10, 10], FRONT, SIDE, 12);
+    expect(found(film([CLOSE, FRONT, 6], ...slow, [SIDE, CLOSE, 6]))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('leave out the empty room, a pause on the way, and one more look at the front', () => {
+    const empty = film([AWAY, AWAY, 12], [AWAY, FRONT, 6], ...four([10, 10, 10, 10]), [SIDE, AWAY, 6], [AWAY, AWAY, 9]);
+    expect(found(empty)).toEqual([1, 2, 3, 4]);
+    const half: Body = [200, 120];
+    const pause = film([CLOSE, half, 5], [half, half, 3], [half, FRONT, 4], ...four([10, 10, 10, 10]));
+    expect(found(pause)).toEqual([1, 2, 3, 4]);
+    expect(found(film(...four([12, 5, 12, 12]), [SIDE, FRONT, 4], [FRONT, FRONT, 12]))).toEqual([0, 1, 2, 3]);
+  });
+
+  it('are a guess when there are too few, so that nothing is missing', () => {
+    expect(found(film(...four([10, 10, 10, 10]).slice(0, 5)))).toEqual([0, 0, 1, 2]);
+    // Always on the move: at least they are four different moments
+    const moving = stillMoments(film([CLOSE, AWAY, 41]).pictures, 4, 0.3);
+    for (const [k, at] of moving.slice(1).entries()) expect(at - moving[k]).toBeGreaterThan(5);
+    expect(stillMoments(film([FRONT, FRONT, 5]).pictures, 4, 0.3)).toEqual(
+      [0.8, 1.6, 2.4, 3.2].map((x) => expect.closeTo(x)),
+    );
   });
 });
 

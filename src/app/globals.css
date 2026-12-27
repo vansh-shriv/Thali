@@ -256,6 +256,12 @@ dialog[open] {
     display: none;
   }
 }
+@container (max-height: 360px) {
+  .photo-mark {
+    padding: 2px 8px;
+    font-size: 10px;
+  }
+}
 
 /* The thali fills as food is logged */
 .katori-fill {

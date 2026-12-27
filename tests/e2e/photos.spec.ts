@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { accessible, createAccount, expect, newEmail, NOW, plan, push, signIn, test, TODAY } from './helpers';
 
 /** The browser shows a test picture in place of a camera. The countdown runs on a clock that can be moved on. */
@@ -12,6 +12,13 @@ test.use({
 });
 
 const PICTURE = 'public/icons/icon-512.png';
+/** A drawn person who walks up, stands still on each side and walks away, and the seconds of standing still */
+const FILM = 'tests/fixtures/turning.webm';
+const STILL = { Front: [2, 3.5], Left: [4.2, 5.7], Back: [6.4, 7.9], Right: [8.6, 10.1] };
+const gallery = (page: Page) => page.getByLabel(/^From gallery|^Choose files/);
+/** Some browsers inside other apps give a page no camera at all */
+const noCamera = (page: Page) =>
+  page.evaluate(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }));
 const openDay = (page: Page) => page.getByRole('button', { name: /^Photos/ }).click();
 const progress = (page: Page) => page.getByRole('navigation').getByRole('link', { name: 'Progress' }).first().click();
 
@@ -67,16 +74,19 @@ test('takes all four sides in one go, and sends them nowhere', async ({ app, isM
     if (r.method() !== 'GET') sent.push(`${new URL(r.url()).pathname} ${r.postDataBuffer()?.length ?? 0}`);
   });
   await openDay(app);
+  await expect(app.getByRole('heading', { name: 'Alone? Use the timer' })).toBeVisible();
   await app.getByRole('button', { name: 'Open the camera' }).click();
   const camera = app.getByRole('dialog', { name: 'Camera' });
-  await expect(camera.getByText('Step back until your head and feet touch the lines.')).toBeVisible();
+  await expect(
+    camera.getByText('Start the timer, then step back until your head and feet touch the lines.'),
+  ).toBeVisible();
   await expect(camera.getByRole('button', { name: 'Switch camera' })).toHaveCount(isMobile ? 1 : 0);
   await expect(camera.getByRole('button', { name: 'Last photo' })).toHaveCount(0);
   const track = await camera
     .getByLabel('Camera view')
     .evaluateHandle((video) => ((video as HTMLVideoElement).srcObject as MediaStream).getTracks()[0]);
 
-  await camera.getByRole('button', { name: 'Start' }).click();
+  await camera.getByRole('button', { name: 'Start timer' }).click();
   await expect(camera.getByRole('status')).toHaveText('Face the camera, arms slightly away from your body.');
   await app.clock.runFor(10_000);
   const turns = [
@@ -118,14 +128,17 @@ test('takes all four sides in one go, and sends them nowhere', async ({ app, isM
 
 test('keeps what was taken when the camera is closed early', async ({ app }) => {
   await openDay(app);
+  const timer = (page: Locator | Page, name: string) =>
+    page.getByRole('group', { name: 'Timer' }).getByRole('button', { name, exact: true });
+  await timer(app, '20 s').click();
   await app.getByRole('button', { name: 'Open the camera' }).click();
   const camera = app.getByRole('dialog', { name: 'Camera' });
-  // Two sides only, and a shorter wait
+  // What was chosen in the panel counts here too. Now two sides only, and a shorter wait.
+  await expect(timer(camera, '20 s')).toHaveAttribute('aria-pressed', 'true');
+  await timer(camera, '5 s').click();
   await camera.getByRole('button', { name: 'Left' }).click();
   await camera.getByRole('button', { name: 'Right' }).click();
-  await camera.getByRole('button', { name: '10 s countdown. Press to change' }).click();
-  await camera.getByRole('button', { name: '15 s countdown. Press to change' }).click();
-  await camera.getByRole('button', { name: 'Start' }).click();
+  await camera.getByRole('button', { name: 'Start timer' }).click();
   await app.clock.runFor(5000);
   await expect(camera.getByRole('button', { name: 'Front' }).locator('svg')).toBeAttached();
   await app.clock.runFor(900);
@@ -146,10 +159,9 @@ test('keeps what was taken when the camera is closed early', async ({ app }) => 
 test('lines up a photo from the gallery, for an earlier day', async ({ app }) => {
   await openDay(app);
   await app.getByRole('button', { name: 'Left side' }).click();
-  const gallery = app.getByLabel(/^From gallery|^Choose a photo/);
-  await gallery.setInputFiles({ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') });
+  await gallery(app).setInputFiles({ name: 'x.jpg', mimeType: 'image/jpeg', buffer: Buffer.from('not a photo') });
   await expect(app.getByText('That photo could not be opened here. Try another one.')).toBeVisible();
-  await gallery.setInputFiles(PICTURE);
+  await gallery(app).setInputFiles(PICTURE);
 
   const stage = app.getByRole('dialog', { name: 'Line it up' });
   await expect(stage).toBeVisible();
@@ -169,7 +181,7 @@ test('lines up a photo from the gallery, for an earlier day', async ({ app }) =>
   await app.getByRole('button', { name: 'Left side, new photo' }).click();
   await app.getByRole('button', { name: 'Remove' }).click();
   await expect(app.getByRole('button', { name: /^Save/ })).toHaveCount(0);
-  await gallery.setInputFiles(PICTURE);
+  await gallery(app).setInputFiles(PICTURE);
   await stage.getByRole('button', { name: 'Done' }).click();
 
   await app.getByLabel('Day', { exact: true }).fill('2026-12-01');
@@ -188,12 +200,97 @@ test('says what to do when the camera is not allowed', async ({ app, isMobile })
   await app.getByRole('button', { name: 'Open the camera' }).click();
   await expect(app.getByText(/^The camera is blocked. Allow it for this site in your browser settings/)).toBeVisible();
   await expect(app.getByRole('button', { name: 'Open the camera' })).toHaveCount(0);
-  // The first side is picked already, and the phone's own camera takes over
-  await expect(app.getByRole('heading', { name: 'Front' })).toBeVisible();
+  await expect(
+    app.getByRole('heading', { name: isMobile ? 'Alone? Film yourself' : 'Photos or a video' }),
+  ).toBeVisible();
+
+  // One by one works as well, and leads from side to side
+  await app.getByRole('button', { name: 'Front', exact: true }).click();
   if (isMobile) expect(await app.getByLabel('Take a photo').getAttribute('capture')).toBe('user');
-  await app.getByLabel(/^From gallery|^Choose a photo/).setInputFiles(PICTURE);
+  await gallery(app).setInputFiles(PICTURE);
   await app.getByRole('button', { name: 'Done' }).click();
   await expect(app.getByRole('heading', { name: 'Left side' })).toBeVisible();
+});
+
+test('picks the photos out of a video of someone who is alone', async ({ app, isMobile }) => {
+  await noCamera(app);
+  await openDay(app);
+  if (isMobile) expect(await app.getByLabel('Film myself').getAttribute('capture')).toBe('user');
+  await app.getByLabel(isMobile ? 'Film myself' : 'Choose files').setInputFiles(FILM);
+  const stage = app.getByRole('dialog', { name: 'Your video' });
+  const moment = stage.getByLabel('Moment in the video');
+  await expect(moment).toBeVisible({ timeout: 30_000 });
+  const at = async (side: string) => {
+    await stage.getByRole('button', { name: side, exact: true }).click();
+    return Number(await moment.inputValue());
+  };
+  for (const [side, [from, to]] of Object.entries(STILL)) {
+    const time = await at(side);
+    expect(time, side).toBeGreaterThan(from);
+    expect(time, side).toBeLessThan(to);
+  }
+
+  // Someone who turned the other way swaps two sides. Each side can have another moment, and one size is for all.
+  const [left, right] = [await at('Left'), await at('Right')];
+  await stage.getByRole('button', { name: 'Swap sides' }).click();
+  expect([await at('Left'), await at('Right')]).toEqual([right, left]);
+  await stage.getByRole('button', { name: 'Swap sides' }).click();
+  await stage.getByRole('button', { name: 'A little later' }).click();
+  await expect(moment).toHaveValue(String(Math.round((right + 0.2) * 20) / 20));
+  await stage.getByRole('button', { name: 'Zoom in' }).click();
+  await stage.getByRole('button', { name: 'Done' }).click();
+  await expect(stage).toHaveCount(0);
+  await expect(app.getByText('has only 270 by 480 pixels')).toBeVisible();
+
+  await app.getByRole('button', { name: 'Save 4 photos' }).click();
+  await expect(app.getByText('4 photos saved on this device')).toBeVisible();
+  const photos = Object.values(await kept(app));
+  expect(new Set(photos.map(({ hash }) => hash)).size).toBe(4);
+  for (const { width, height } of photos) expect(width / height).toBeCloseTo(9 / 16, 2);
+  const settings = await app.evaluate(() => JSON.parse(localStorage.getItem('thali:photos')!) as { fit: object });
+  expect(settings.fit).toEqual({ zoom: expect.closeTo(2 ** 0.1), x: 0, y: 0 });
+});
+
+test('a video that cannot be read, or is closed halfway, changes nothing', async ({ app }) => {
+  await openDay(app);
+  await gallery(app).setInputFiles({ name: 'x.mp4', mimeType: 'video/mp4', buffer: Buffer.from('not a video') });
+  await expect(app.getByText('That video could not be opened here.')).toBeVisible();
+  await gallery(app).setInputFiles(FILM);
+  await expect(app.getByText('Looking for the moments when you stood still')).toBeVisible();
+  await app.keyboard.press('Escape');
+  await expect(app.getByRole('dialog', { name: 'Your video' })).toHaveCount(0);
+  await expect(app.getByRole('dialog', { name: 'Today’s photos' })).toBeVisible();
+  await expect(app.getByRole('button', { name: /^Save/ })).toHaveCount(0);
+});
+
+test('several photos at once go to one side after another', async ({ app }) => {
+  await openDay(app);
+  await gallery(app).setInputFiles([PICTURE, 'public/icons/icon-192.png', 'tests/fixtures/thali-artifact.csv']);
+  const stage = app.getByRole('dialog', { name: 'Line it up' });
+  await expect(stage.getByRole('group', { name: 'Sides' }).getByRole('button')).toHaveText(['Front', 'Left']);
+  await stage.getByRole('button', { name: 'Next' }).click();
+  await stage.getByRole('button', { name: 'Done' }).click();
+  await expect(app.getByText('One of the photos could not be opened here.')).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Left side, new photo' })).toBeVisible();
+  await expect(app.getByRole('button', { name: 'Save 2 photos' })).toBeVisible();
+});
+
+test('an iPhone films with its own camera app', async ({ browser, isMobile }) => {
+  test.skip(!isMobile, 'Only phones have it');
+  const context = await browser.newContext({
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)',
+  });
+  await context.addInitScript(() => Object.defineProperty(navigator, 'mediaDevices', { value: undefined }));
+  await createAccount(context);
+  await push(context, [{ entity: 'profile', key: 'me', patch: plan }]);
+  const page = await context.newPage();
+  await page.goto('/today');
+  await openDay(page);
+  // A page that starts the recording gets only 360 by 480 pixels
+  await expect(page.getByText('Open your camera app, lean the phone against something')).toBeVisible();
+  await expect(page.getByLabel('Film myself')).toHaveCount(0);
+  await expect(gallery(page)).toHaveCount(1);
+  await context.close();
 });
 
 test('plays the photos, compares two days and makes a video', async ({ app, context }) => {
@@ -396,16 +493,26 @@ for (const colorScheme of ['light', 'dark'] as const)
     await accessible(app, 'A day');
     await app.getByRole('button', { name: 'Back', exact: true }).click();
     await accessible(app, 'One side');
-    await app.getByLabel(/^From gallery|^Choose a photo/).setInputFiles(PICTURE);
+    await gallery(app).setInputFiles(PICTURE);
     await expect(app.getByRole('dialog', { name: 'Line it up' })).toBeVisible();
     await accessible(app, 'Lining up');
     await app.getByRole('button', { name: 'Done' }).click();
     await app.getByRole('button', { name: 'Take again' }).click();
-    await expect(app.getByRole('button', { name: 'Start' })).toBeVisible();
+    await expect(app.getByRole('button', { name: 'Start timer' })).toBeVisible();
     await accessible(app, 'Camera');
-    await app.getByRole('button', { name: 'Start' }).click();
+    await app.getByRole('button', { name: 'Start timer' }).click();
     await accessible(app, 'Countdown');
     await app.keyboard.press('Escape');
+    await app.reload();
+    await noCamera(app);
+    await openDay(app);
+    await accessible(app, 'Without a camera');
+    await gallery(app).setInputFiles(FILM);
+    await expect(app.getByText('Looking for the moments when you stood still')).toBeVisible();
+    await accessible(app, 'Looking through a video');
+    await expect(app.getByLabel('Moment in the video')).toBeVisible({ timeout: 30_000 });
+    await app.getByRole('button', { name: 'Left', exact: true }).last().click();
+    await accessible(app, 'The moments of a video');
     await app.goto('/progress');
     await accessible(app, 'Progress');
     await app.getByRole('button', { name: 'Look back' }).click();
@@ -434,7 +541,11 @@ test('the photo screens fit a small phone', async ({ app }) => {
   await openDay(app);
   expect(Math.max(...(await extra()))).toBe(0);
   await app.getByRole('button', { name: 'Open the camera' }).click();
-  await expect(app.getByRole('button', { name: 'Start' })).toBeInViewport({ ratio: 1 });
+  await expect(app.getByRole('button', { name: 'Start timer' })).toBeInViewport({ ratio: 1 });
+  expect(Math.max(...(await extra()))).toBe(0);
+  await app.keyboard.press('Escape');
+  await gallery(app).setInputFiles(FILM);
+  await expect(app.getByRole('button', { name: 'Next', exact: true })).toBeInViewport({ ratio: 1, timeout: 30_000 });
   expect(Math.max(...(await extra()))).toBe(0);
   await app.keyboard.press('Escape');
   await app.getByRole('button', { name: 'Close' }).click();

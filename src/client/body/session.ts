@@ -35,8 +35,8 @@ const START: SessionState = {
 };
 
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-/** Enough to hear what to do and to turn */
-const TURNING = 6;
+/** Seconds to hear what to do and to turn. Someone who asked for a longer timer gets more time for this as well. */
+export const turningTime = (timer: number) => Math.round(3 + timer * 0.3);
 
 /**
  * Takes one side after another while nobody touches the phone: it counts down, takes the photo, says how to turn and
@@ -105,9 +105,12 @@ export class PhotoSession {
       const say = before ? `${way}. ${poseOf(pose).then}` : poseOf(pose).stand;
       this.set({ running: true, pose, turn: way, say });
       sounds.say(before ? say : `Step back into the outline. ${say}`);
-      for (let count = before ? Math.min(TURNING, timer) : timer; count > 0; count--) {
+      for (let count = before ? turningTime(timer) : timer; count > 0; count--) {
         this.set({ count });
+        // Every second can be heard, and the last three are louder
         if (count <= 3) sounds.tick();
+        else sounds.pulse();
+        if (count === 10 && timer > 10 && !before) sounds.say('Ten seconds');
         await wait(1000);
         if (round !== this.rounds) return false;
       }

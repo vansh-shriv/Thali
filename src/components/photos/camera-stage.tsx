@@ -7,7 +7,23 @@ import { PhotoSession, type NewShots } from '../../client/body/session';
 import { photoSettings, TIMERS } from '../../client/body/settings';
 import { usePhotos } from '../app-provider';
 import { Button, cx, Icon, IconButton, type IconName } from '../ui';
-import { isPhone, Lines, Outline, SIDE, Stage, StoredPhoto, usePhotoSettings } from './parts';
+import {
+  isPhone,
+  Lines,
+  Outline,
+  ROUND,
+  Side,
+  SIDE,
+  Sides,
+  Stage,
+  STAGE_BUTTON,
+  StageBottom,
+  StageFoot,
+  StageTop,
+  StageWords,
+  StoredPhoto,
+  usePhotoSettings,
+} from './parts';
 
 type Props = {
   /** The day the photos are for. The last photo before it can be shown inside the outline. */
@@ -59,7 +75,7 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
   };
   const stop = () => (state.done.length ? leave() : session.stop());
 
-  let words = 'Step back until your head and feet touch the lines.';
+  let words = 'Start the timer, then step back until your head and feet touch the lines.';
   if (!state.ready) words = 'Allow the camera to begin';
   else if (state.running) words = state.say;
   else if (leaning) words = 'Stand the phone more upright.';
@@ -67,40 +83,26 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
 
   return (
     <Stage label="Camera" onClose={leave}>
-      <div className="flex items-center gap-2">
-        <IconButton icon="close" label="Close the camera" onClick={leave} />
-        <div
-          role="group"
-          aria-label="Sides to take"
-          className="flex flex-1 justify-center gap-1.5 pr-[clamp(0px,100vw-340px,52px)]"
-        >
+      <StageTop close="Close the camera" onClose={leave}>
+        <Sides label="Sides to take">
           {POSES.filter((p) => !only || p.id === only).map(({ id }) => {
             const done = state.done.includes(id);
-            const now = state.running && id === pose;
             const on = Boolean(only) || settings.poses.includes(id);
             return (
-              <button
+              <Side
                 key={id}
-                type="button"
+                look={state.running && id === pose ? 'now' : !on ? 'off' : done ? 'done' : 'on'}
                 aria-pressed={on}
                 disabled={state.running || Boolean(only)}
                 onClick={() => photoSettings.toggle(id)}
-                className={cx(
-                  'flex min-h-10 flex-none touch-manipulation items-center gap-1 rounded-full px-[clamp(8px,2.8vw,12px)] text-sm font-medium',
-                  now
-                    ? 'bg-[#9df0c4] font-semibold text-[#0f1612]'
-                    : on
-                      ? cx('bg-white/18', done && 'text-[#9df0c4]')
-                      : 'text-white/60 line-through',
-                )}
               >
                 {done && <Icon name="check" className="size-4 max-[374px]:hidden" />}
                 {SIDE[id]}
-              </button>
+              </Side>
             );
           })}
-        </div>
-      </div>
+        </Sides>
+      </StageTop>
 
       <div className="photo-stage-middle">
         <div className="photo-frame">
@@ -138,41 +140,49 @@ export function CameraStage({ date, only, onDone, onFail }: Props) {
         </div>
       </div>
 
-      <p role="status" className="mx-auto min-h-12 max-w-[44ch] text-center text-balance">
-        {words}
-      </p>
-      <div className="mx-auto grid min-h-13 w-full max-w-105 grid-cols-[1fr_auto_1fr] items-center justify-items-center gap-3">
+      <StageFoot>
+        <StageWords large={state.running}>{words}</StageWords>
+        {state.ready && !state.running && (
+          <div role="group" aria-label="Timer" className="flex justify-center gap-1.5">
+            {TIMERS.map((seconds) => (
+              <button
+                key={seconds}
+                type="button"
+                aria-pressed={seconds === settings.timer}
+                onClick={() => photoSettings.set({ timer: seconds })}
+                className={cx(
+                  'min-h-10.5 min-w-13 touch-manipulation rounded-full px-2.5 text-[15px]',
+                  seconds === settings.timer ? 'bg-white font-semibold text-[#0f1612]' : 'bg-white/18 font-medium',
+                )}
+              >
+                {seconds} s
+              </button>
+            ))}
+          </div>
+        )}
+      </StageFoot>
+      <StageBottom>
         {state.ready && !state.running && (
           <>
-            {phone ? (
+            {phone && (
               <IconButton
                 icon="flip"
                 label="Switch camera"
-                className="size-12 rounded-full bg-white/18"
+                className={ROUND}
                 onClick={() => photoSettings.set({ camera: camera === 'user' ? 'environment' : 'user' })}
               />
-            ) : (
-              <span />
             )}
-            <Button tone="sun" className="min-h-13 min-w-34 rounded-full" onClick={() => void start()}>
-              Start
+            <Button tone="sun" className={STAGE_BUTTON} onClick={() => void start()}>
+              Start timer
             </Button>
-            <button
-              type="button"
-              aria-label={`${settings.timer} s countdown. Press to change`}
-              className="size-12 touch-manipulation rounded-full bg-white/18 text-[15px] font-semibold"
-              onClick={() => photoSettings.set({ timer: TIMERS[(TIMERS.indexOf(settings.timer) + 1) % TIMERS.length] })}
-            >
-              {settings.timer} s
-            </button>
           </>
         )}
         {state.running && (
-          <Button tone="sun" className="col-start-2 min-h-13 min-w-34 rounded-full" onClick={stop}>
+          <Button tone="sun" className={STAGE_BUTTON} onClick={stop}>
             Stop
           </Button>
         )}
-      </div>
+      </StageBottom>
     </Stage>
   );
 }

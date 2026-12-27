@@ -28,7 +28,7 @@ export function PhotoPicker({ onPhoto, low }: Props) {
   return (
     <div className="grid grid-cols-2 gap-2.5">
       {phone ? (
-        <FileTile icon="camera" capture="environment" onPhoto={onPhoto} low={low}>
+        <FileTile icon="camera" capture="environment" onFiles={([photo]) => onPhoto(photo)} low={low}>
           Take a photo
         </FileTile>
       ) : (
@@ -37,39 +37,48 @@ export function PhotoPicker({ onPhoto, low }: Props) {
           Take a photo
         </button>
       )}
-      <FileTile icon="picture" onPhoto={onPhoto} low={low}>
+      <FileTile icon="picture" onFiles={([photo]) => onPhoto(photo)} low={low}>
         {!phone ? 'Choose a photo' : low ? 'From gallery' : 'Choose from gallery'}
       </FileTile>
     </div>
   );
 }
 
-/** A button that opens the phone's camera app or its gallery. It is a file box, so it needs no permission. */
-export function FileTile({
+type FileBoxProps = {
+  accept?: string;
+  capture?: 'environment' | 'user';
+  multiple?: boolean;
+  /** Gets at least one file */
+  onFiles: (files: File[]) => void;
+};
+/** An invisible file box that covers the button it is in. It needs no permission, because people pick the files. */
+export const FileBox = ({ accept = 'image/*', capture, multiple, onFiles }: FileBoxProps) => (
+  <input
+    type="file"
+    accept={accept}
+    capture={capture}
+    multiple={multiple}
+    className="absolute inset-0 cursor-pointer opacity-0"
+    onChange={(e) => {
+      const files = [...(e.target.files ?? [])];
+      e.target.value = '';
+      if (files.length) onFiles(files);
+    }}
+  />
+);
+/** A button that opens the phone's camera app or its gallery */
+export const FileTile = ({
   icon,
-  capture,
-  onPhoto,
   low,
   children,
-}: Props & { icon: IconName; capture?: 'environment' | 'user'; children: ReactNode }) {
-  return (
-    <label className={tile(low)}>
-      <Icon name={icon} className={PICTURE[low ? 'low' : 'high']} />
-      {children}
-      <input
-        type="file"
-        accept="image/*"
-        capture={capture}
-        className="absolute inset-0 cursor-pointer opacity-0"
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) onPhoto(file);
-          e.target.value = '';
-        }}
-      />
-    </label>
-  );
-}
+  ...box
+}: FileBoxProps & { icon: IconName; low?: boolean; children: ReactNode }) => (
+  <label className={tile(low)}>
+    <Icon name={icon} className={PICTURE[low ? 'low' : 'high']} />
+    {children}
+    <FileBox {...box} />
+  </label>
+);
 
 function Webcam({ onPhoto, onClose }: Props & { onClose: () => void }) {
   const { video, camera } = useCamera();

@@ -36,8 +36,9 @@ export default function Privacy() {
       <p>
         The photos you take of your body stay in the browser of the device you take them on. They are never sent to this
         app’s server, to an AI service or to anyone else, and they are not in your account, so your other devices do not
-        have them. The camera is only on while its screen is open. Comparing photos, and making a film or a video of
-        them, happens on your device as well.
+        have them. The camera is only on while its screen is open. A video of yourself, if you choose one, is only read
+        on your device to pick the photos out of it, and it is not kept. Comparing photos, and making a film or a video
+        of them, happens on your device as well.
       </p>
       <p>
         You can save them as a file, and delete one day or all of them. When you sign out, you choose whether they stay

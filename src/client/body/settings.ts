@@ -1,3 +1,4 @@
+import type { View } from './booth';
 import { POSES, type PoseId } from './poses';
 
 /** How this person likes to take their photos. It is about the device and its camera, so it stays on the device. */
@@ -9,8 +10,10 @@ export type PhotoSettings = {
   camera: 'user' | 'environment';
   /** Show the last photo faintly inside the outline */
   last: boolean;
+  /** Where the last set of photos was put in the outline. People stand in the same place most days. */
+  fit?: View;
 };
-export const TIMERS = [5, 10, 15];
+export const TIMERS = [3, 5, 10, 20, 30];
 
 const KEY = 'thali:photos';
 const ALL = POSES.map((pose) => pose.id);
@@ -23,7 +26,8 @@ function read(): PhotoSettings {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<PhotoSettings>;
     const poses = ALL.filter((id) => saved.poses?.includes(id));
-    return { ...DEFAULT, ...saved, poses: poses.length ? poses : ALL };
+    const timer = TIMERS.find((seconds) => seconds >= (saved.timer ?? DEFAULT.timer)) ?? DEFAULT.timer;
+    return { ...DEFAULT, ...saved, timer, poses: poses.length ? poses : ALL };
   } catch {
     return DEFAULT;
   }

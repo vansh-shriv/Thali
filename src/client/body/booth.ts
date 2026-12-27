@@ -39,13 +39,13 @@ async function frame(picture: Picture, width: number, height: number, view: View
 }
 
 /** What the camera sees, not the mirror image on the screen, so both cameras of a phone give the same */
-export async function takeShot(video: HTMLVideoElement): Promise<Shot> {
+export async function takeShot(video: HTMLVideoElement, view = CENTRED): Promise<Shot> {
   const [width, height] = [video.videoWidth, video.videoHeight];
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [width, height];
   canvas.getContext('2d')!.drawImage(video, 0, 0);
-  const [source, photo] = await Promise.all([jpeg(canvas, 0.92), frame(canvas, width, height, CENTRED)]);
-  return { source, view: CENTRED, photo };
+  const [source, photo] = await Promise.all([jpeg(canvas, 0.92), frame(canvas, width, height, view)]);
+  return { source, view, photo };
 }
 
 /** Fails if the browser cannot open the file */
@@ -59,6 +59,13 @@ export async function openPicture(file: Blob): Promise<HTMLImageElement> {
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+/** Photos of the same set, in the order in which they were taken. Copies made all at once keep the order they come in. */
+export function inOrder(files: File[]): File[] {
+  const times = files.map((file) => file.lastModified);
+  return Math.max(...times) - Math.min(...times) > 2000
+    ? files.toSorted((a, b) => a.lastModified - b.lastModified)
+    : files;
 }
 export async function placeShot(source: Blob, view: View, picture?: HTMLImageElement): Promise<Shot> {
   const image = picture ?? (await openPicture(source));
@@ -98,7 +105,13 @@ export const askTilt = async () =>
     ?.requestPermission?.()
     .catch(() => 'denied')) === 'granted';
 
-export type Sounds = { tick: () => void; click: () => void; say: (words: string) => void; stop: () => void };
+export type Sounds = {
+  pulse: () => void;
+  tick: () => void;
+  click: () => void;
+  say: (words: string) => void;
+  stop: () => void;
+};
 /** Beeps, a click and a voice. Make it straight from a tap, or the browser keeps it silent. */
 export function makeSounds(): Sounds {
   let context: AudioContext | null = null;
@@ -123,6 +136,9 @@ export function makeSounds(): Sounds {
     if (speech?.speaking || speech?.pending) speech.cancel();
   };
   return {
+    /** Every second, softly: it is still counting */
+    pulse: () => tone(440, 0.06, 0.12),
+    /** The last seconds */
     tick: () => tone(660, 0.12, 0.3),
     click() {
       tone(1320, 0.3, 0.3);

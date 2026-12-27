@@ -1,22 +1,26 @@
 'use client';
 
-import { useState } from 'react';
-import { CENTRED, openPicture, placeShot, type View } from '../../client/body/booth';
+import { useState, type ReactNode } from 'react';
+import { inOrder, openPicture } from '../../client/body/booth';
+import { isVideo } from '../../client/body/moments';
 import { poseOf, POSES, type PoseId } from '../../client/body/poses';
 import type { NewShots } from '../../client/body/session';
+import { photoSettings, TIMERS } from '../../client/body/settings';
+import { isAppleMobile } from '../../client/install';
 import { formatDate } from '../../core/dates';
 import { useApp, usePhotos } from '../app-provider';
-import { FileTile, tile } from '../sheets/photo-picker';
+import { FileBox, FileTile, tile } from '../sheets/photo-picker';
 import { useToast } from '../toaster';
-import { Button, cx, ErrorText, Icon, Sheet } from '../ui';
-import { AlignStage } from './align-stage';
+import { Button, buttonClass, cx, ErrorText, Icon, Segmented, Sheet } from '../ui';
+import { Aligner, type NewPhoto } from './aligner';
 import { CameraStage } from './camera-stage';
-import { BlobPhoto, count, isPhone, Outline, SIDE, usePhotoSettings, WITH_YEAR } from './parts';
+import { FilmStage } from './film-stage';
+import { BlobPhoto, count, isPhone, Outline, SIDE, Stage, usePhotoSettings, WITH_YEAR } from './parts';
 
 const ALL = POSES.map((pose) => pose.id);
-type Stage =
-  | { kind: 'camera'; only?: PoseId }
-  | { kind: 'align'; pose: PoseId; source: Blob; picture: HTMLImageElement; view: View };
+const EITHER = 'image/*,video/*';
+type FullScreen =
+  { kind: 'camera'; only?: PoseId } | { kind: 'align'; photos: NewPhoto[] } | { kind: 'film'; file: File };
 
 export const NO_ROOM = (
   <p className="text-mute">
@@ -34,16 +38,15 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
   const [phone] = useState(isPhone);
   const [date, setDate] = useState(initialDate);
   const [shots, setShots] = useState<NewShots>(kept ?? {});
-  const [stage, setStage] = useState<Stage | null>(null);
+  const [stage, setStage] = useState<FullScreen | null>(null);
   const [problem, setProblem] = useState('');
+  const [tip, setTip] = useState('');
   const [busy, setBusy] = useState(false);
-  // Where a page cannot use the camera, the photos come from the camera app or the gallery instead
+  // Where a page cannot use the camera, the photos come from the camera app, the gallery or a video instead
   const [live, setLive] = useState(() => Boolean(navigator.mediaDevices?.getUserMedia));
+  const [picked, setPicked] = useState<PoseId | null>(null);
 
   const saved = list.filter((photo) => photo.date === date).map((photo) => photo.pose);
-  const nextEmpty = (have: NewShots) =>
-    poses.find((id) => !have[id] && !saved.includes(id)) ?? ALL.find((id) => !have[id]) ?? null;
-  const [picked, setPicked] = useState<PoseId | null>(() => (live ? null : nextEmpty(shots)));
   const taken = Object.keys(shots).length;
 
   if (status === 'blocked')
@@ -72,18 +75,49 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
     close();
     toast(`${count(taken, 'photo')} saved on this device`);
   };
-  const shoot = (only?: PoseId) => {
+  const clear = () => {
     setProblem('');
+    setTip('');
+  };
+  const shoot = (only?: PoseId) => {
+    clear();
     setStage({ kind: 'camera', only });
   };
-  const choose = async (pose: PoseId, file: Blob) => {
-    setProblem('');
-    try {
-      setStage({ kind: 'align', pose, source: file, picture: await openPicture(file), view: CENTRED });
-    } catch {
-      setProblem('That photo could not be opened here. Try another one.');
+  /** A video, or photos. Several photos go to the sides in the order in which they were taken. */
+  const add = async (files: File[]) => {
+    clear();
+    const video = files.find(isVideo);
+    if (video) return setStage({ kind: 'film', file: video });
+    const free = poses.filter((id) => !shots[id] && !saved.includes(id));
+    const sides = picked && files.length === 1 ? [picked] : free.length >= files.length ? free : ALL;
+    const found: NewPhoto[] = [];
+    for (const source of inOrder(files)) {
+      if (found.length === sides.length) break;
+      try {
+        found.push({ pose: sides[found.length], source, picture: await openPicture(source) });
+      } catch {
+        setProblem(
+          files.length > 1
+            ? 'One of the photos could not be opened here.'
+            : 'That photo could not be opened here. Try another one.',
+        );
+      }
     }
+    if (found.length) setStage({ kind: 'align', photos: found });
   };
+  const keep = (fresh: NewShots) => {
+    const all = { ...shots, ...fresh };
+    setStage(null);
+    setShots(all);
+    // Without a camera that goes around, the next side is offered right away
+    const next = poses.find((id) => !all[id] && !saved.includes(id)) ?? ALL.find((id) => !all[id]) ?? null;
+    setPicked(live || Object.keys(fresh).length > 1 ? null : next);
+  };
+  const gallery = (
+    <FileTile icon="picture" accept={EITHER} multiple onFiles={(files) => void add(files)}>
+      {phone ? 'From gallery' : 'Choose files'}
+    </FileTile>
+  );
 
   const shot = picked && shots[picked];
   return (
@@ -104,10 +138,22 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
             )}
           </>
         ) : (
-          live && (
-            <Button className="flex-1" onClick={() => shoot()}>
-              Open the camera
-            </Button>
+          live &&
+          !picked && (
+            <>
+              <Button className="flex-1 max-[374px]:px-3" onClick={() => shoot()}>
+                Open the camera
+              </Button>
+              <label
+                className={buttonClass(
+                  'soft',
+                  'relative cursor-pointer focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-act max-[374px]:px-3',
+                )}
+              >
+                {phone ? 'From gallery' : 'Choose files'}
+                <FileBox accept={EITHER} multiple onFiles={(files) => void add(files)} />
+              </label>
+            </>
           )
         )
       }
@@ -124,7 +170,7 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
                 aria-pressed={id === picked}
                 aria-label={`${poseOf(id).name}${fresh ? ', new photo' : old ? ', saved' : ''}`}
                 onClick={() => {
-                  setProblem('');
+                  clear();
                   setPicked(id === picked ? null : id);
                 }}
                 className="touch-manipulation space-y-1.5 text-sm font-medium"
@@ -153,6 +199,7 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
           })}
         </div>
         <ErrorText>{problem}</ErrorText>
+        {tip && <p className="text-mute">{tip}</p>}
 
         {picked ? (
           <section>
@@ -170,7 +217,10 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
                   tone="soft"
                   onClick={() =>
                     void openPicture(shot.source).then((picture) =>
-                      setStage({ kind: 'align', pose: picked, source: shot.source, picture, view: shot.view }),
+                      setStage({
+                        kind: 'align',
+                        photos: [{ pose: picked, source: shot.source, picture, view: shot.view }],
+                      }),
                     )
                   }
                 >
@@ -188,25 +238,44 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
                 {live ? (
                   <button type="button" className={tile()} onClick={() => shoot(picked)}>
                     <Icon name="camera" className="size-7 text-act" />
-                    Only this side
+                    Take with timer
                   </button>
                 ) : (
                   phone && (
-                    <FileTile icon="camera" capture="user" onPhoto={(file) => void choose(picked, file)}>
+                    <FileTile icon="camera" capture="user" onFiles={(files) => void add(files)}>
                       Take a photo
                     </FileTile>
                   )
                 )}
-                <FileTile icon="picture" onPhoto={(file) => void choose(picked, file)}>
-                  {phone ? 'From gallery' : 'Choose a photo'}
-                </FileTile>
+                {gallery}
               </div>
             )}
           </section>
         ) : taken > 0 ? (
           <p className="text-mute">Tap a photo to line it up with the outline, take it again or remove it.</p>
         ) : (
-          <Tips phone={phone} />
+          <>
+            {live ? (
+              <WithTimer />
+            ) : phone ? (
+              <WithVideo onFiles={(files) => void add(files)}>{gallery}</WithVideo>
+            ) : (
+              <section>
+                <h3 className="font-semibold">Photos or a video</h3>
+                <p className="mt-0.5 mb-3 text-mute">
+                  Choose a photo for each side, or a video in which you turn around and stand still for a moment on each
+                  side. The photos are picked out of it.
+                </p>
+                {gallery}
+              </section>
+            )}
+            <Tips phone={phone} />
+            {!live && phone && (
+              <p className="text-sm text-mute">
+                Rather take photos? Use the timer in your camera app, then choose all of them together from the gallery.
+              </p>
+            )}
+          </>
         )}
 
         <label className="flex items-center gap-3 pt-1 text-sm font-medium">
@@ -233,33 +302,35 @@ export function PhotoSheet({ initialDate, kept }: { initialDate: string; kept?: 
           onFail={(why) => {
             setStage(null);
             setLive(false);
-            setPicked(nextEmpty(shots));
+            setPicked(null);
+            const instead = phone ? 'film yourself' : 'choose photos or a video';
             setProblem(
-              `${why === 'blocked' ? 'The camera is blocked. Allow it for this site in your browser settings' : 'No camera was found'}${
-                phone
-                  ? '. Or use your camera app, and line each photo up with the outline.'
-                  : why === 'blocked'
-                    ? ', or choose photos instead.'
-                    : '. Choose photos instead.'
-              }`,
+              why === 'blocked'
+                ? `The camera is blocked. Allow it for this site in your browser settings, or ${instead} instead.`
+                : `No camera was found. You can ${instead} instead.`,
             );
           }}
         />
       )}
       {stage?.kind === 'align' && (
-        <AlignStage
-          pose={stage.pose}
-          picture={stage.picture}
-          initial={stage.view}
+        <Stage label="Line it up" onClose={() => setStage(null)}>
+          <Aligner photos={stage.photos} onClose={() => setStage(null)} onDone={keep} />
+        </Stage>
+      )}
+      {stage?.kind === 'film' && (
+        <FilmStage
+          file={stage.file}
           onClose={() => setStage(null)}
-          onDone={(view) => {
-            const { pose, source, picture } = stage;
-            void placeShot(source, view, picture).then((placed) => {
-              const all = { ...shots, [pose]: placed };
-              setShots(all);
-              setPicked(live ? null : nextEmpty(all));
-              setStage(null);
-            });
+          onFail={() => {
+            setStage(null);
+            setProblem('That video could not be opened here. Try another one, or take photos instead.');
+          }}
+          onDone={(fresh, [width, height]) => {
+            keep(fresh);
+            if (Math.min(width, height) < 600)
+              setTip(
+                `The photos are a little soft, because the video has only ${width} by ${height} pixels. For sharper ones, film with your camera app and choose the video from the gallery.`,
+              );
           }}
         />
       )}
@@ -279,8 +350,56 @@ const Tips = ({ phone }: { phone: boolean }) => (
     <li>
       <b>Fitted clothes you feel good in,</b> the same kind each time.
     </li>
-    <li>
-      <b>Volume up.</b> A voice counts down and tells you when to turn, so you need no help.
-    </li>
   </ul>
 );
+
+const TIMES = TIMERS.map((value) => ({ value, label: `${value} s` }));
+/** For someone who is alone and has a camera that this page can use */
+function WithTimer() {
+  const { timer } = usePhotoSettings();
+  return (
+    <section>
+      <h3 className="font-semibold">Alone? Use the timer</h3>
+      <p className="mt-0.5 mb-3 text-mute">
+        Start it and step back. It counts down, takes the photo, and a voice tells you when to turn for the next side.
+        Turn the volume up.
+      </p>
+      <Segmented
+        label="Timer"
+        options={TIMES}
+        value={timer}
+        onChange={(value) => photoSettings.set({ timer: value })}
+      />
+    </section>
+  );
+}
+/**
+ * For someone who is alone where this page cannot use the camera. An iPhone makes tiny videos (360 by 480) when a page
+ * starts the recording, so there the camera app has to: https://bugs.webkit.org/show_bug.cgi?id=197216
+ */
+function WithVideo({ onFiles, children }: { onFiles: (files: File[]) => void; children: ReactNode }) {
+  const [apple] = useState(isAppleMobile);
+  return (
+    <section>
+      <h3 className="font-semibold">Alone? Film yourself</h3>
+      <ol className="mt-1 mb-3.5 list-decimal space-y-2 pl-5 text-pretty text-mute marker:font-semibold marker:text-act">
+        <li>{apple ? 'Open your camera app, lean' : 'Lean'} the phone against something and start a video.</li>
+        <li>
+          Step back. Stand still for three seconds on each side, and make a quarter turn to your right in between.
+        </li>
+        <li>
+          {apple ? 'Come back and choose the video from your gallery.' : 'Stop the video.'} The photos are picked out of
+          it.
+        </li>
+      </ol>
+      <div className={cx('grid gap-2.5', !apple && 'grid-cols-2')}>
+        {!apple && (
+          <FileTile icon="film" accept="video/*" capture="user" onFiles={onFiles}>
+            Film myself
+          </FileTile>
+        )}
+        {children}
+      </div>
+    </section>
+  );
+}
