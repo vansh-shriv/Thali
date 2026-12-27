@@ -2,18 +2,25 @@
 
 import { useState, type ReactNode } from 'react';
 import { useCamera } from '../../client/use-camera';
-import { Button, Icon, type IconName } from '../ui';
+import { Button, cx, Icon, type IconName } from '../ui';
 
-type Props = { onPhoto: (photo: Blob) => void };
+type Props = {
+  onPhoto: (photo: Blob) => void;
+  /** For a small space: lower buttons, with the picture beside the words */ low?: boolean;
+};
 
-const TILE =
-  'relative flex min-h-26 cursor-pointer touch-manipulation flex-col items-center justify-center gap-2 rounded-2xl bg-soft p-3 text-center leading-tight font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-act';
+const tile = (low?: boolean) =>
+  cx(
+    'relative flex cursor-pointer touch-manipulation items-center justify-center bg-soft text-center leading-tight font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-act',
+    low ? 'min-h-13 gap-2.5 rounded-xl px-2 text-[15px]' : 'min-h-26 flex-col gap-2 rounded-2xl p-3',
+  );
+const PICTURE = { high: 'size-7 text-act', low: 'size-6 text-act' };
 
 /**
  * Take a photo, or choose one. A phone opens its own camera app, which takes better pictures than a web page can. A
  * computer has no such app, so the page shows the webcam itself.
  */
-export function PhotoPicker({ onPhoto }: Props) {
+export function PhotoPicker({ onPhoto, low }: Props) {
   const [phone] = useState(() => window.matchMedia('(pointer: coarse)').matches);
   const [webcam, setWebcam] = useState(false);
 
@@ -21,17 +28,17 @@ export function PhotoPicker({ onPhoto }: Props) {
   return (
     <div className="grid grid-cols-2 gap-2.5">
       {phone ? (
-        <FileTile icon="camera" capture="environment" onPhoto={onPhoto}>
+        <FileTile icon="camera" capture="environment" onPhoto={onPhoto} low={low}>
           Take a photo
         </FileTile>
       ) : (
-        <button type="button" className={TILE} onClick={() => setWebcam(true)}>
-          <Icon name="camera" className="size-7 text-act" />
+        <button type="button" className={tile(low)} onClick={() => setWebcam(true)}>
+          <Icon name="camera" className={PICTURE[low ? 'low' : 'high']} />
           Take a photo
         </button>
       )}
-      <FileTile icon="picture" onPhoto={onPhoto}>
-        {phone ? 'Choose from gallery' : 'Choose a photo'}
+      <FileTile icon="picture" onPhoto={onPhoto} low={low}>
+        {!phone ? 'Choose a photo' : low ? 'From gallery' : 'Choose from gallery'}
       </FileTile>
     </div>
   );
@@ -41,11 +48,12 @@ function FileTile({
   icon,
   capture,
   onPhoto,
+  low,
   children,
 }: Props & { icon: IconName; capture?: 'environment'; children: ReactNode }) {
   return (
-    <label className={TILE}>
-      <Icon name={icon} className="size-7 text-act" />
+    <label className={tile(low)}>
+      <Icon name={icon} className={PICTURE[low ? 'low' : 'high']} />
       {children}
       <input
         type="file"

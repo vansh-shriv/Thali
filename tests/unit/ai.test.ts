@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FOOD, FOODS } from '@/core/foods';
 import { recordSchemas } from '@/core/records';
-import { askCoach, estimateMeal, spendAi } from '@/server/ai';
+import { askCoach, coachRequest, estimateMeal, spendAi } from '@/server/ai';
 import type { Db } from '@/server/db';
 import { env } from '@/server/env';
 import { wholeBreads } from '@/server/groq';
@@ -163,15 +163,18 @@ describe('daily allowance', () => {
 });
 
 const photo = { type: 'image/jpeg' as const, data: 'AAAA' };
+const recording = { type: 'audio/webm' as const, data: Buffer.from('sound').toString('base64') };
 /** Plays the service: answers in order, and keeps what was asked */
 function play(...answers: (Response | Error)[]) {
-  const asked: { url: string; key: string | null; body: Record<string, never> }[] = [];
+  const asked: { url: string; key: string | null; body: Record<string, never>; form: FormData }[] = [];
   vi.stubGlobal('fetch', async (url: string | URL, init: RequestInit) => {
     const headers = new Headers(init.headers);
     asked.push({
       url: String(url),
       key: headers.get('authorization') ?? headers.get('x-api-key'),
-      body: JSON.parse(String(init.body)),
+      ...(init.body instanceof FormData
+        ? { body: {}, form: init.body }
+        : { body: JSON.parse(String(init.body)), form: new FormData() }),
     });
     const answer = answers.shift() ?? new Error('nothing left to say');
     if (answer instanceof Error) throw answer;
@@ -193,8 +196,13 @@ const lines = (...parts: string[]) =>
     }),
     { headers: { 'Content-Type': 'text/event-stream' } },
   );
-const readAll = async (stream: ReadableStream<Uint8Array>) => new Response(stream).text();
 const never = new AbortController().signal;
+const question = (content: string) => ({ messages: [{ role: 'user' as const, content }] });
+/** Asks the coach and waits for the whole answer */
+async function talk(asked: Parameters<typeof askCoach>[1], system = '') {
+  const { answer, ...rest } = await askCoach(system, asked, never);
+  return { ...rest, answer: await new Response(answer).text() };
+}
 
 describe('which service answers', () => {
   afterEach(() => vi.unstubAllEnvs());
@@ -292,7 +300,7 @@ describe('Groq', () => {
       message: expect.stringContaining('in about 12 minutes, or search for the food'),
     });
     play(spent('3000'), spent('20000'));
-    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({
+    await expect(talk(question('Hi'))).rejects.toMatchObject({
       message: 'The coach has answered all it can for now. Try again in about 6 hours.',
     });
     play(spent('40'), spent('40'));
@@ -307,9 +315,9 @@ describe('Groq', () => {
     const spent = () => refuses(429, 'tokens per day', { 'retry-after': '3000' });
     const asked = play(spent(), good());
     expect(await estimateMeal({ text: '2 roti' })).toHaveLength(1);
-    const talk = play(spent(), lines('data: {"choices":[{"delta":{"content":"Curd"}}]}\n\n'));
-    expect(await readAll(await askCoach('', [{ role: 'user', content: 'Hi' }], never))).toBe('Curd');
-    for (const { body } of [asked[1], talk[1]]) expect(body).toMatchObject({ model: 'openai/gpt-oss-20b' });
+    const coached = play(spent(), lines('data: {"choices":[{"delta":{"content":"Curd"}}]}\n\n'));
+    expect(await talk(question('Hi'))).toEqual({ answer: 'Curd' });
+    for (const { body } of [asked[1], coached[1]]) expect(body).toMatchObject({ model: 'openai/gpt-oss-20b' });
   });
 
   it('says that typing still works when only photos are used up or broken', async () => {
@@ -353,15 +361,129 @@ describe('Groq', () => {
     const say = (content: string) => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`;
     const whole = say('') + say('Have dal ') + say('and curd. ₹') + 'data: [DONE]\n\n';
     const asked = play(lines(whole.slice(0, 70), whole.slice(70, 131), whole.slice(131)));
-    const answer = await askCoach('Be kind', [{ role: 'user', content: 'Dinner?' }], never);
-    expect(await readAll(answer)).toBe('Have dal and curd. ₹');
+    expect(await talk(question('Dinner?'), 'Be kind')).toEqual({ answer: 'Have dal and curd. ₹' });
     expect(asked[0].body).toMatchObject({ model: 'openai/gpt-oss-120b', stream: true, include_reasoning: false });
     play(lines('data: [DONE]\n\n'));
-    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({ status: 422 });
+    await expect(talk(question('Hi'))).rejects.toMatchObject({ status: 422 });
     play(lines('event: error\ndata: {"error":{"message":"overloaded"}}\n\n'));
-    await expect(askCoach('', [{ role: 'user', content: 'Hi' }], never)).rejects.toMatchObject({
+    await expect(talk(question('Hi'))).rejects.toMatchObject({
       message: 'The coach is not available right now. Try again later.',
     });
+  });
+
+  const answers = (words: string) => lines(`data: ${JSON.stringify({ choices: [{ delta: { content: words } }] })}\n\n`);
+  const hears = (text: string, no_speech_prob = 0.01) =>
+    Response.json({ task: 'transcribe', text, segments: [{ id: 0, text, avg_logprob: -0.1, no_speech_prob }] });
+  const spoken = { messages: [{ role: 'user' as const, content: '' }], voice: recording };
+  const last = (asked: ReturnType<typeof play>) =>
+    (asked.at(-1)!.body as unknown as { messages: { content: string }[] }).messages.at(-1)!.content;
+
+  it('turns a spoken question into words before the coach gets it', async () => {
+    const asked = play(hears(' Raat ko kya khaun?'), answers('Dal and two roti.'));
+    expect(await talk(spoken)).toEqual({ heard: 'Raat ko kya khaun?', answer: 'Dal and two roti.' });
+    expect(asked[0]).toMatchObject({
+      url: 'https://api.groq.com/openai/v1/audio/transcriptions',
+      key: 'Bearer test-key',
+    });
+    const file = asked[0].form.get('file') as File;
+    expect([file.name, file.type, await file.text()]).toEqual(['question.webm', 'audio/webm', 'sound']);
+    expect(asked[0].form.get('model')).toBe('whisper-large-v3');
+    expect(asked[0].form.get('response_format')).toBe('verbose_json');
+    expect(last(asked)).toBe('Raat ko kya khaun?');
+  });
+
+  it('says so when nobody spoke, rather than answer what Whisper made up', async () => {
+    const unheard = { status: 422, message: expect.stringContaining('Nothing was heard.') };
+    for (const nothing of [
+      hears(' Thank you.'),
+      hears(' Soya chunks, dahi.', 0.93),
+      hears(''),
+      refuses(400, 'bad file'),
+    ]) {
+      const asked = play(nothing);
+      await expect(talk(spoken)).rejects.toMatchObject(unheard);
+      expect(asked).toHaveLength(1);
+    }
+  });
+
+  it('makes do with a transcript that has no details', async () => {
+    for (const details of [{}, { segments: null }, { segments: [] }, { segments: [{ text: 'odd' }] }]) {
+      play(Response.json({ text: ' Dinner?', ...details }), answers('Dal.'));
+      expect(await talk(spoken)).toMatchObject({ heard: 'Dinner?' });
+    }
+    play(new Response('<html>'));
+    await expect(talk(spoken)).rejects.toMatchObject({ status: 503, code: 'ai_down' });
+  });
+
+  it('listens with a spare model, and says that typing still works', async () => {
+    const spent = () => refuses(429, 'audio seconds per day', { 'retry-after': '1200' });
+    const asked = play(spent(), hears('Dinner?'), answers('Dal.'));
+    expect(await talk(spoken)).toMatchObject({ heard: 'Dinner?' });
+    expect(asked[1].form.get('model')).toBe('whisper-large-v3-turbo');
+    play(spent(), spent());
+    await expect(talk(spoken)).rejects.toMatchObject({
+      status: 429,
+      message: 'Spoken questions are used up for now. Type your question, or try again in about 20 minutes.',
+    });
+    play(new TypeError('fetch failed'));
+    await expect(talk(spoken)).rejects.toMatchObject({
+      message: 'The coach cannot listen right now. Type your question instead.',
+    });
+  });
+
+  it('shows the coach a photo in words, now and in later questions', async () => {
+    const seen = 'Menu: masala dosa 90, idli 50';
+    const asked = play(says(seen), answers('The idli.'));
+    expect(await talk({ ...question('Which one?'), photo })).toEqual({ seen, answer: 'The idli.' });
+    const [look] = asked as unknown as { body: { model: string; messages: { content: unknown }[] } }[];
+    expect(look.body.model).toBe('qwen/qwen3.8-27b');
+    expect(look.body.messages[0].content).toContain('say nothing about the body, weight or looks');
+    expect(look.body.messages[1].content).toMatchObject([{ text: 'The question: Which one?' }, { type: 'image_url' }]);
+    expect(last(asked)).toBe(`Which one?\n\n[The photo that I sent with this shows:\n${seen}]`);
+
+    const later = play(answers('Two.'));
+    await talk({
+      messages: [
+        { role: 'user', content: '', seen },
+        { role: 'assistant', content: 'Have the idli.' },
+        { role: 'user', content: 'How many?' },
+      ],
+    });
+    const { messages } = later[0].body as unknown as { messages: { content: string }[] };
+    expect(messages[1].content).toMatch(/^Here is a photo\. .*\n\n\[The photo that I sent with this shows:\nMenu:/);
+    expect(messages[3].content).toBe('How many?');
+  });
+
+  it('takes a photo and a spoken question together', async () => {
+    const asked = play(hears('Can I eat this?'), says('A plate of samosa, 2 pieces'), answers('One.'));
+    expect(await talk({ ...spoken, photo })).toEqual({
+      heard: 'Can I eat this?',
+      seen: 'A plate of samosa, 2 pieces',
+      answer: 'One.',
+    });
+    expect(asked).toHaveLength(3);
+    play(hears('Can I eat this?'), refuses(429, 'tokens per day', { 'retry-after': '700' }));
+    await expect(talk({ ...spoken, photo })).rejects.toMatchObject({
+      message: 'Photos are used up for now. Ask without one, or try again in about 12 minutes.',
+    });
+  });
+});
+
+describe('what may be asked', () => {
+  const ok = (body: object) => coachRequest.safeParse(body).success;
+  const user = (content: string, seen?: string) => ({ role: 'user', content, seen });
+  const coach = { role: 'assistant', content: 'Have dal.' };
+  it('needs words, a photo or a recording, and earlier questions in words', () => {
+    expect(ok({ messages: [user('Hi')] })).toBe(true);
+    expect(ok({ messages: [user('')], photo })).toBe(true);
+    expect(ok({ messages: [user('')], voice: recording })).toBe(true);
+    expect(ok({ messages: [user('', 'A plate of dal'), coach, user('And now?')] })).toBe(true);
+    expect(ok({ messages: [user(' ')] })).toBe(false);
+    expect(ok({ messages: [user(''), coach, user('And now?')] })).toBe(false);
+    expect(ok({ messages: [coach, user('Hi')] })).toBe(false);
+    expect(ok({ messages: [user('Hi'), coach] })).toBe(false);
+    expect(ok({ messages: [user('')], voice: { type: 'text/html', data: 'AAAA' } })).toBe(false);
+    expect(ok({ messages: [user('')], voice: { type: 'audio/webm', data: '<b>' } })).toBe(false);
   });
 });
 
@@ -402,6 +524,18 @@ describe('Claude', () => {
     await expect(estimateMeal({ text: '', photo })).rejects.toMatchObject({ status: 422, code: 'ai_unreadable' });
   });
 
+  it('looks at a photo for the coach, and leaves listening to Groq', async () => {
+    const asked = play(Response.json(message([{ type: 'text', text: 'Two idli' }])), refuses(500, 'stop here'));
+    await expect(talk({ ...question('How many?'), photo })).rejects.toMatchObject({ code: 'ai_down' });
+    expect(asked[0].body).toMatchObject({
+      messages: [{ content: [{ type: 'image', source: { data: 'AAAA' } }, { text: 'The question: How many?' }] }],
+    });
+    vi.stubEnv('GROQ_API_KEY', '');
+    expect(env.voice).toBeNull();
+    vi.stubEnv('GROQ_API_KEY', 'g');
+    expect(env.voice).toMatchObject({ key: 'g', model: 'whisper-large-v3' });
+  });
+
   it('streams the coach', async () => {
     const event = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
     play(
@@ -415,7 +549,6 @@ describe('Claude', () => {
         event('message_stop', {}),
       ),
     );
-    const answer = await askCoach('Be kind', [{ role: 'user', content: 'Dinner?' }], never);
-    expect(await readAll(answer)).toBe('Have dal and curd.');
+    expect(await talk(question('Dinner?'), 'Be kind')).toEqual({ answer: 'Have dal and curd.' });
   });
 });

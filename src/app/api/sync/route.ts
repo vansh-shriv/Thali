@@ -20,7 +20,7 @@ export const POST = route(async (request) => {
   });
   return json({
     user: { id: user.id, name: user.name, email: user.email },
-    features: { ai: env.ai !== null },
+    features: { ai: env.ai !== null, voice: env.voice !== null },
     ...result,
   } satisfies SyncResponse);
 });

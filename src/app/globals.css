@@ -335,6 +335,11 @@ dialog[open] {
   font-weight: 500;
   animation: scan-words 1.3s linear infinite;
 }
+/* And for a spoken question: the light passes along the bars while it is turned into words */
+.being-heard {
+  mask: linear-gradient(100deg, #0007 38%, #000 50%, #0007 62%) 0 0 / 300% 100%;
+  animation: being-heard 1.3s linear infinite;
+}
 /* What was found arrives one after the other */
 .scan-found > * {
   animation: scan-found 0.35s cubic-bezier(0.2, 0.7, 0.3, 1) calc(var(--i, 0) * 70ms) both;
@@ -420,6 +425,14 @@ dialog[open] {
   }
   100% {
     background-position: 0 0;
+  }
+}
+@keyframes being-heard {
+  0% {
+    mask-position: 100% 0;
+  }
+  100% {
+    mask-position: 0 0;
   }
 }
 @keyframes scan-found {

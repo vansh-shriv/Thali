@@ -1,7 +1,7 @@
 import 'server-only';
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
-import { AiFailure, type AiService } from './ai-service';
+import { AiFailure, type AiService, type Photo } from './ai-service';
 
 /** Claude, from https://platform.claude.com */
 export function claude(config: { key: string; model: string; photoModel: string }): AiService {
@@ -16,17 +16,7 @@ export function claude(config: { key: string; model: string; photoModel: string 
           messages: [
             {
               role: 'user',
-              content: [
-                ...(photo
-                  ? [
-                      {
-                        type: 'image' as const,
-                        source: { type: 'base64' as const, media_type: photo.type, data: photo.data },
-                      },
-                    ]
-                  : []),
-                { type: 'text', text },
-              ],
+              content: [...(photo ? [image(photo)] : []), { type: 'text', text }],
             },
           ],
           output_config: { format: zodOutputFormat(schema) },
@@ -34,6 +24,23 @@ export function claude(config: { key: string; model: string; photoModel: string 
         return message.stop_reason === 'refusal' ? null : message.parsed_output;
       } catch (error) {
         throw explain(error);
+      }
+    },
+    async describe({ system, text, photo }) {
+      try {
+        const message = await client.messages.create({
+          model: config.photoModel,
+          max_tokens: 1500,
+          system,
+          messages: [{ role: 'user', content: [image(photo), { type: 'text', text }] }],
+        });
+        const seen = message.content.map((part) => (part.type === 'text' ? part.text : '')).join('');
+        if (!seen.trim()) throw new AiFailure('unreadable', `Claude ${config.photoModel}: nothing was said about it`);
+        return seen.trim();
+      } catch (error) {
+        const failure = explain(error);
+        if (failure instanceof AiFailure) failure.part = 'photo';
+        throw failure;
       }
     },
     async *chat({ system, messages, signal }) {
@@ -50,6 +57,11 @@ export function claude(config: { key: string; model: string; photoModel: string 
     },
   };
 }
+
+const image = ({ type, data }: Photo) => ({
+  type: 'image' as const,
+  source: { type: 'base64' as const, media_type: type, data },
+});
 
 function explain(error: unknown) {
   if (!(error instanceof Anthropic.APIError)) return error;

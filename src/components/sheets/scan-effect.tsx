@@ -2,7 +2,7 @@ import type { CSSProperties } from 'react';
 import type { PhotoReading } from '../../client/photo-reading';
 import { cx } from '../style';
 
-const STEPS = ['Finding each food', 'Judging the portions', 'Adding up the nutrients'];
+const MEAL = ['Finding each food', 'Judging the portions', 'Adding up the nutrients'];
 /** How long the line takes from top to bottom, in milliseconds. The same number is in globals.css. */
 export const SWEEP = 1500;
 
@@ -10,7 +10,18 @@ export const SWEEP = 1500;
  * Plays over a photo while it is being read. A line sweeps up and down and lights the photo's own outlines; rings close
  * in on the food as the line reaches it. `over` fades it out, and `onGone` says when it can be removed.
  */
-export function ScanEffect({ reading, over, onGone }: { reading: PhotoReading; over: boolean; onGone: () => void }) {
+export function ScanEffect({
+  reading,
+  steps = MEAL,
+  over,
+  onGone,
+}: {
+  reading: PhotoReading;
+  /** Three things it says it is doing, one after the other */
+  steps?: string[];
+  over: boolean;
+  onGone: () => void;
+}) {
   const { width, height, outlines, spots } = reading;
   const lines = (
     <span className="scan-trail">
@@ -35,7 +46,7 @@ export function ScanEffect({ reading, over, onGone }: { reading: PhotoReading; o
         ))}
       </svg>
       <p>
-        {STEPS.map((step) => (
+        {steps.map((step) => (
           <span key={step}>{step}</span>
         ))}
       </p>

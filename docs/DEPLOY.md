@@ -72,19 +72,20 @@ Google's brand rules ask for their logo on the button. It is not included; you c
 
 They need a key from one of two services. The app and the privacy page adapt to the one you use, after a redeploy.
 
-|                           | `GROQ_API_KEY`                                                                          | `ANTHROPIC_API_KEY`                                       |
-| ------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Get it at                 | https://console.groq.com/keys                                                           | https://platform.claude.com                               |
-| Price                     | Free                                                                                    | About a tenth of a US cent an estimate, from $5 of credit |
-| Room for everyone         | 60 to 85 photos a day, or about 130 estimates in all; the coach uses the same allowance | What you set as a spending limit in the Claude Console    |
-| Each person, and in total | 20 and 200 requests a day                                                               | 40 and 500 requests a day                                 |
+|                           | `GROQ_API_KEY`                                                                          | `ANTHROPIC_API_KEY`                                         |
+| ------------------------- | --------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| Get it at                 | https://console.groq.com/keys                                                           | https://platform.claude.com                                 |
+| Price                     | Free                                                                                    | About a tenth of a US cent an estimate, from $5 of credit   |
+| Room for everyone         | 60 to 85 photos a day, or about 130 estimates in all; the coach uses the same allowance | What you set as a spending limit in the Claude Console      |
+| Spoken questions          | 200 a day, free                                                                         | Need a Groq key as well, because Claude does not take sound |
+| Each person, and in total | 20 and 200 requests a day                                                               | 40 and 500 requests a day                                   |
 
 The figures are from December 2026. If both keys are set, Claude is used. Change the last line with `AI_DAILY_LIMIT` and `AI_DAILY_TOTAL`.
 
 With Groq:
 
 - The daily allowance comes back bit by bit, not at midnight. The app says how long the wait is.
-- Turn on **Zero Data Retention** at https://console.groq.com/settings/data-controls, so that nobody's photos are kept.
+- Turn on **Zero Data Retention** at https://console.groq.com/settings/data-controls, so that nobody's photos or recordings are kept.
 - Its photo model, Qwen 3.8 27B, is a preview that Groq can withdraw. The tab then says that photos cannot be read, and the log on Vercel names the setting to change: `AI_PHOTO_MODEL`. Models that read pictures are listed at https://console.groq.com/docs/vision.
 
 ### Password reset by email
@@ -152,5 +153,6 @@ docker compose run --rm tools npm run password -- you@example.com
 | No "Photo or text" tab, no coach                   | Neither `GROQ_API_KEY` nor `ANTHROPIC_API_KEY` is set, or the app was not redeployed since           |
 | Google says `redirect_uri_mismatch`                | The address in step 2 of "Continue with Google" is not exactly the app's address                     |
 | Estimates always fail                              | The key has no credit, or is wrong. The server's log has the reason                                  |
-| The camera does not start                          | It needs HTTPS and permission. Typing the digits always works                                        |
+| The camera or microphone does not start            | It needs HTTPS and permission. Typing always works                                                   |
+| No microphone button in the coach                  | `GROQ_API_KEY` is not set, or the browser is too old to record                                       |
 | An old version keeps showing                       | Close every tab of the app and open it again                                                         |

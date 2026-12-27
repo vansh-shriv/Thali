@@ -66,17 +66,17 @@ export function groq(config: GroqConfig): AiService {
     const response = await call(body, AbortSignal.timeout(TIMEOUT));
     return reply.parse(await response.json()).choices[0]?.message.content ?? '';
   };
-  const look = async (photo: Photo) => {
+  const look = async (system: string, text: string, photo: Photo) => {
     const seen = await ask({
       model: config.photoModel,
       temperature: 0.2,
       max_completion_tokens: 800,
       messages: [
-        { role: 'system', content: LOOK },
+        { role: 'system', content: system },
         {
           role: 'user',
           content: [
-            { type: 'text', text: 'What food is in this photo?' },
+            { type: 'text', text },
             { type: 'image_url', image_url: { url: `data:${photo.type};base64,${photo.data}` } },
           ],
         },
@@ -85,15 +85,17 @@ export function groq(config: GroqConfig): AiService {
     if (!seen.trim()) throw new AiFailure('unreadable', `Groq ${config.photoModel}: nothing was said about the photo`);
     return wholeBreads(seen.trim());
   };
+  const describe: AiService['describe'] = ({ system, text, photo }) =>
+    patiently(() => look(system, text, photo)).catch((error: unknown) => {
+      if (error instanceof AiFailure) error.part = 'photo';
+      throw error;
+    });
 
   return {
+    describe,
+
     async answer({ system, text, photo, schema }) {
-      const seen =
-        photo &&
-        (await patiently(() => look(photo)).catch((error: unknown) => {
-          if (error instanceof AiFailure) error.photosOnly = true;
-          throw error;
-        }));
+      const seen = photo && (await describe({ system: LOOK, text: 'What food is in this photo?', photo }));
       return withSpare((model) =>
         patiently(async () => {
           const said = await ask({
@@ -208,14 +210,16 @@ function readJson(text: string | null | undefined): unknown {
   }
 }
 
-async function explain(response: Response, model: string) {
+/** Why Groq refused a request */
+export async function explain(response: Response, model: string) {
   const { status } = response;
   const error = failure.safeParse(await response.json().catch(() => null)).data?.error;
   // Groq repeats a garbled answer in the details, so only the summary goes into the log
   const detail = `Groq ${model} ${status} ${error?.code ?? ''}: ${error?.message.slice(0, 300) ?? 'no details'}`;
   if (status === 429) return new AiFailure('busy', detail, Number(response.headers.get('retry-after')) || 1);
   if (status === 498 || status === 503) return new AiFailure('busy', detail);
-  if (status === 404) return new AiFailure('down', `${detail} Pick another with AI_MODEL or AI_PHOTO_MODEL.`, Infinity);
+  if (status === 404)
+    return new AiFailure('down', `${detail} Pick another with AI_MODEL, AI_PHOTO_MODEL or AI_VOICE_MODEL.`, Infinity);
   if (status === 401 || status === 403) return new AiFailure('down', `${detail} Check GROQ_API_KEY.`, Infinity);
   return new AiFailure([400, 413, 422].includes(status) ? 'unreadable' : 'down', detail);
 }

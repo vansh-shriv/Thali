@@ -75,6 +75,50 @@ test('the coach answers with the person’s own numbers', async ({ app }) => {
   await expect(app.getByText('And tomorrow?')).toBeVisible();
 });
 
+test('the coach looks at a photo, and remembers what was in it', async ({ app }) => {
+  await app.getByRole('link', { name: 'Eat' }).click();
+  await app.getByRole('button', { name: 'Ask the coach' }).click();
+  await app.getByRole('button', { name: 'Add a photo' }).click();
+  await app.getByLabel(/^Choose|^From gallery/).setInputFiles('playwright.config.ts');
+  await expect(app.getByText('That photo could not be opened here.')).toBeVisible();
+  await app.getByRole('button', { name: 'Add a photo' }).click();
+  await app.getByLabel(/^Choose|^From gallery/).setInputFiles('public/icons/icon-512.png');
+  await expect(app.getByAltText('Your photo')).toBeVisible();
+  await app.getByRole('button', { name: 'Remove photo' }).click();
+  await expect(app.getByAltText('Your photo')).toHaveCount(0);
+  await app.getByRole('button', { name: 'Add a photo' }).click();
+  await app.getByLabel(/^Choose|^From gallery/).setInputFiles('public/icons/icon-512.png');
+
+  // A photo can go without a word
+  await app.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(app.locator('.scan canvas').first()).toBeVisible();
+  await expect(app.getByText('Looking at your photo').first()).toBeVisible();
+  await expect(app.getByText('From this menu, have the idli.')).toBeVisible();
+  await expect(app.locator('.scan')).toHaveCount(0);
+
+  const next = app.waitForRequest('**/api/coach');
+  await app.getByLabel('Your question').fill('How many?');
+  await app.getByRole('button', { name: 'Ask', exact: true }).click();
+  const { messages, photo } = (await next).postDataJSON() as { messages: { seen?: string }[]; photo?: object };
+  expect(messages[0].seen).toBe('A menu: masala dosa 90, idli 50, poha 40');
+  expect(photo).toBeUndefined();
+  await expect(app.getByText('and curd. Your plan is 1940 kcal.')).toBeVisible();
+});
+
+test('a question that failed can be asked again with one tap', async ({ app }) => {
+  await app.getByRole('link', { name: 'Eat' }).click();
+  await app.getByRole('button', { name: 'Ask the coach' }).click();
+  await app.route('**/api/coach', (route) => route.abort());
+  await app.getByLabel('Your question').fill('Is poha fine?');
+  await app.getByRole('button', { name: 'Ask', exact: true }).click();
+  await expect(app.getByText('You are offline. This needs a connection.')).toBeVisible();
+  await app.unroute('**/api/coach');
+  await app.getByRole('button', { name: 'Try again' }).click();
+  await expect(app.getByText('Your plan is 1940 kcal.')).toBeVisible();
+  await expect(app.getByText('Is poha fine?')).toHaveCount(1);
+  await expect(app.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+});
+
 test('refuses requests from other websites and from nobody', async ({ app, playwright }) => {
   const evil = { origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' };
   for (const path of ['/api/sync', '/api/estimate', '/api/coach'])

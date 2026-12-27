@@ -77,6 +77,17 @@ for (const scheme of ['light', 'dark'] as const) {
     }
     await app.getByRole('button', { name: /^Dal tadka/ }).click();
     await check(app, 'Quantity');
+    await app.goto('/eat');
+    await app.getByRole('button', { name: 'Ask the coach' }).click();
+    await check(app, 'Ask the coach');
+    await app.getByRole('button', { name: 'Add a photo' }).click();
+    await check(app, 'Ask the coach, where to get a photo');
+    await app.getByLabel(/^Choose|^From gallery/).setInputFiles('public/icons/icon-512.png');
+    await expect(app.getByAltText('Your photo')).toBeVisible();
+    await check(app, 'Ask the coach, with a photo');
+    await app.getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(app.getByText('From this menu, have the idli.')).toBeVisible();
+    await check(app, 'Ask the coach, an answer');
   });
 }
 

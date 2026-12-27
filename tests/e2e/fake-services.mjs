@@ -93,7 +93,28 @@ createServer(async (req, res) => {
     );
   }
 
-  // Groq, in the format it shares with OpenAI
+  // Groq, in the formats it shares with OpenAI
+  if (req.method === 'POST' && req.url === '/openai/v1/audio/transcriptions') {
+    const pieces = [];
+    for await (const piece of req) pieces.push(piece);
+    const form = await new Response(Buffer.concat(pieces), { headers: req.headers }).formData();
+    const file = form.get('file');
+    if (
+      !(file instanceof File) ||
+      !/^question\.(webm|ogg|mp4)$/.test(file.name) ||
+      file.size < 500 ||
+      !form.get('model')
+    )
+      return send(400, { error: { message: 'could not process file - is it a valid media file?' } });
+    const text = ' Rajma mein kitna protein hai?';
+    return send(200, {
+      task: 'transcribe',
+      language: 'hindi',
+      duration: 2,
+      text,
+      segments: [{ id: 0, start: 0, end: 2, text, avg_logprob: -0.1, compression_ratio: 1, no_speech_prob: 0.01 }],
+    });
+  }
   if (req.method === 'POST' && req.url === '/openai/v1/chat/completions') {
     const body = await read(req);
     const content = body.messages.at(-1).content;
@@ -105,7 +126,11 @@ createServer(async (req, res) => {
         send(200, { choices: [{ index: 0, message: { role: 'assistant', content: words }, finish_reason: 'stop' }] });
       // One model says what is in the photo, and the other turns those words into food
       if (Array.isArray(content) && content.some((c) => c.image_url?.url.startsWith('data:image/jpeg;base64,')))
-        return reply('1 - large rolled golden crepe - masala dosa - as long as the plate');
+        return reply(
+          body.messages[0].content.includes('diet coach')
+            ? 'A menu: masala dosa 90, idli 50, poha 40'
+            : '1 - large rolled golden crepe - masala dosa - as long as the plate',
+        );
       const answer = text.includes('nothing')
         ? { listed: [], other: [] }
         : text.includes('rolled golden crepe')
@@ -115,7 +140,12 @@ createServer(async (req, res) => {
     }
     res.writeHead(200, { 'Content-Type': 'text/event-stream' });
     const kcal = /"kcal":(\d+)/.exec(body.messages[0].content)?.[1];
-    for (const words of ['Have dal, two roti ', `and curd. Your plan is ${kcal} kcal.`]) {
+    const answer = text.includes('A menu: masala dosa')
+      ? ['From this menu, ', 'have the idli.']
+      : text.includes('Rajma')
+        ? ['About 9 g ', 'in a katori.']
+        : ['Have dal, two roti ', `and curd. Your plan is ${kcal} kcal.`];
+    for (const words of answer) {
       res.write(
         `data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: words }, finish_reason: null }] })}\n\n`,
       );

@@ -38,6 +38,7 @@ const ICONS = {
     'M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   picture:
     'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16.5l5-5 4 4 2.5-2.5 5.5 5M15.5 9.5h.01',
+  mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
 } as const;
 export type IconName = keyof typeof ICONS;
 
@@ -287,8 +288,8 @@ export function Sheet({
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className={cx(
         'fixed m-0 max-h-[92dvh] w-full max-w-none flex-col overflow-hidden bg-paper p-0 text-ink open:flex',
-        'inset-x-0 top-auto bottom-0 rounded-t-[18px] sm:inset-0 sm:m-auto sm:h-fit sm:w-[35rem] sm:rounded-[18px]',
-        tall && 'h-[92dvh] sm:h-[min(47rem,92dvh)]',
+        'inset-x-0 top-auto bottom-0 rounded-t-[18px] sm:inset-0 sm:m-auto sm:w-[35rem] sm:rounded-[18px]',
+        tall ? 'h-[92dvh] sm:h-[min(47rem,92dvh)]' : 'sm:h-fit',
       )}
     >
       <div className="flex flex-none items-center gap-2 pt-3 pr-2 pb-2 pl-5">

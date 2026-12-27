@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 
 export default function Privacy() {
   return (
-    <DocumentPage title="Privacy" updated="24 December 2026">
+    <DocumentPage title="Privacy" updated="27 December 2026">
       <p>A food and weight log is personal, so this page says exactly what the app does with it.</p>
       <h2>What is stored</h2>
       <ul>
@@ -34,7 +34,7 @@ export default function Privacy() {
       </p>
       <h2>What leaves the app</h2>
       <ul>
-        <Suspense fallback={<Estimates service={env.ai?.service} />}>
+        <Suspense fallback={<Estimates service={env.ai?.service} voice={env.voice !== null} />}>
           <AskServer />
         </Suspense>
         <li>
@@ -65,21 +65,24 @@ export default function Privacy() {
 /** Vercel knows the AI service when it builds the page. A Docker image is built without settings, so there the running server says. */
 async function AskServer() {
   await connection();
-  return <Estimates service={env.ai?.service} />;
+  return <Estimates service={env.ai?.service} voice={env.voice !== null} />;
 }
 
-function Estimates({ service }: { service: 'groq' | 'claude' | undefined }) {
+const GROQ = 'Groq, an American company that runs AI models';
+
+function Estimates({ service, voice }: { service: 'groq' | 'claude' | undefined; voice: boolean }) {
   if (!service) return null;
+  const claude = service === 'claude';
   return (
     <li>
-      <b>Photo and text estimates, and the coach.</b> If you use them, the photo or text goes to{' '}
-      {service === 'groq'
-        ? 'Groq, an American company that runs AI models'
-        : 'Anthropic, the company behind the Claude AI model'}
-      . For the coach this includes your age, sex, height, weight, targets, and today’s food and exercise. Your email
-      address is not sent. Photos are shrunk first, which removes location details, and the app does not keep them.
-      {service === 'groq' &&
-        ' Groq says that it does not keep them either, except for up to 30 days when it looks into a fault or misuse, and that it does not train AI with them.'}
+      <b>Estimates and the coach.</b> If you use them, the{' '}
+      {voice && !claude ? 'photo, text or recording' : 'photo or text'} goes to{' '}
+      {claude ? 'Anthropic, the company behind the Claude AI model' : GROQ}.
+      {voice && claude && ` What you say to the coach is turned into words by ${GROQ}.`} For the coach this includes
+      your age, sex, height, weight, targets, and today’s food and exercise. Your email address is not sent. Photos are
+      shrunk first, which removes location details. The app does not keep photos{voice && ' or recordings'}.
+      {(!claude || voice) &&
+        ' Groq says that it does not keep what it gets either, except for up to 30 days when it looks into a fault or misuse, and that it does not train AI with it.'}
     </li>
   );
 }

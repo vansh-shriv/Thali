@@ -79,11 +79,17 @@ export const env = {
       key,
       model,
       photoModel: read('AI_PHOTO_MODEL') ?? usual.photoModel ?? model,
-      url: read('GROQ_BASE_URL') ?? 'https://api.groq.com/openai/v1',
+      url: groqUrl(),
       /** Requests a day for one person, and for everyone together */
       dailyLimit: Number(read('AI_DAILY_LIMIT') ?? usual.dailyLimit) || 0,
       dailyTotal: Number(read('AI_DAILY_TOTAL') ?? usual.dailyTotal) || 0,
     };
+  },
+  /** Spoken questions for the coach. Claude does not take sound, so this is always Groq, also next to a Claude key. */
+  get voice() {
+    const key = read('GROQ_API_KEY');
+    if (!key || !this.ai) return null;
+    return { key, model: read('AI_VOICE_MODEL') ?? 'whisper-large-v3', url: groqUrl() };
   },
   get foodDataUrl() {
     return read('OPEN_FOOD_FACTS_URL') ?? 'https://world.openfoodfacts.org';
@@ -100,6 +106,8 @@ export const env = {
     return read('CONTACT_EMAIL');
   },
 };
+
+const groqUrl = () => read('GROQ_BASE_URL') ?? 'https://api.groq.com/openai/v1';
 
 function list(name: string) {
   return (read(name) ?? '')

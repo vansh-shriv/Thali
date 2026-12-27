@@ -32,7 +32,8 @@ export type Mutation<E extends EntityName = EntityName> = {
 export type Row<E extends EntityName = EntityName> = { entity: E; key: string; rev: number; data: Records[E] | null };
 
 export type SyncRequest = { cursor: number; mutations: Mutation[] };
-export type Features = { ai: boolean };
+/** What this server is set up for: estimates and the coach, and spoken questions for it */
+export type Features = { ai: boolean; voice?: boolean };
 export type SyncResponse = {
   user: { id: string; name: string; email: string };
   features: Features;
