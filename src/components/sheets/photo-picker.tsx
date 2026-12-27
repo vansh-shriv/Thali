@@ -9,7 +9,7 @@ type Props = {
   /** For a small space: lower buttons, with the picture beside the words */ low?: boolean;
 };
 
-const tile = (low?: boolean) =>
+export const tile = (low?: boolean) =>
   cx(
     'relative flex cursor-pointer touch-manipulation items-center justify-center bg-soft text-center leading-tight font-semibold focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-act',
     low ? 'min-h-13 gap-2.5 rounded-xl px-2 text-[15px]' : 'min-h-26 flex-col gap-2 rounded-2xl p-3',
@@ -44,13 +44,14 @@ export function PhotoPicker({ onPhoto, low }: Props) {
   );
 }
 
-function FileTile({
+/** A button that opens the phone's camera app or its gallery. It is a file box, so it needs no permission. */
+export function FileTile({
   icon,
   capture,
   onPhoto,
   low,
   children,
-}: Props & { icon: IconName; capture?: 'environment'; children: ReactNode }) {
+}: Props & { icon: IconName; capture?: 'environment' | 'user'; children: ReactNode }) {
   return (
     <label className={tile(low)}>
       <Icon name={icon} className={PICTURE[low ? 'low' : 'high']} />

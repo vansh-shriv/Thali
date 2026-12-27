@@ -1,6 +1,8 @@
 'use client';
 
 import type { SheetName } from '../app-provider';
+import { LookBackSheet } from '../photos/look-back';
+import { PhotoSheet } from '../photos/photo-sheet';
 import { ActivitySheet } from './activity-sheet';
 import { CoachSheet } from './coach-sheet';
 import { EntrySheet } from './entry-sheet';
@@ -24,5 +26,9 @@ export function SheetHost({ sheet }: { sheet: SheetName }) {
       return <WorkoutSheet initialRoutine={sheet.routine} />;
     case 'coach':
       return <CoachSheet />;
+    case 'photos':
+      return <PhotoSheet initialDate={sheet.date} kept={sheet.kept} />;
+    case 'look-back':
+      return <LookBackSheet example={sheet.example} />;
   }
 }

@@ -33,6 +33,10 @@ const FACTS = [
     'Your log is yours',
     'Download it as a spreadsheet or a backup whenever you like, and delete your account and everything in it yourself. There are no ads and no trackers.',
   ],
+  [
+    'See the change, day by day',
+    'Take photos of your front, back and sides inside an outline, so that they line up, and play them as one film. They stay on your phone. Nothing is uploaded, and no AI looks at them.',
+  ],
 ];
 const LIMITS = [
   'Set a target below 1,500 kcal a day for men or 1,200 for women.',
@@ -122,7 +126,7 @@ export default function Landing() {
         <section className="mx-auto grid max-w-[1240px] gap-x-16 gap-y-12 gutter py-16 desk:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] desk:py-24">
           <dl className="grid content-start gap-x-12 gap-y-8 sm:grid-cols-2">
             {FACTS.map(([title, text]) => (
-              <div key={title}>
+              <div key={title} className="sm:last:odd:col-span-2">
                 <dt className="text-xl leading-snug font-semibold">{title}</dt>
                 <dd className="mt-1.5 text-mute">{text}</dd>
               </div>

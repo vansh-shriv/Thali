@@ -55,6 +55,17 @@ The limits that protect people are enforced on the server as well as in the form
 - Text from AI models, Open Food Facts and imported files is validated and shown as text, never as HTML.
 - Logs never contain what people send. Photos are shrunk in the browser, which removes their location, and are not stored.
 
+## Progress photos
+
+Photos of someone's body are the most private thing in the app, so there is no place for them on the server and no request that could carry them. Everything is in `src/client/body/` and works without a network:
+
+- `library.ts` keeps one library per account in IndexedDB, apart from the log, because the log is erased on every sign-out. Signing out asks what to do with the photos. The backup is a plain ZIP with names like `2026-12-27 front.jpg`, written by `zip.ts`, which is of use without the app.
+- `poses.ts` has the outlines as paths in a box of 90 by 160. The frame on the screen, the photo that is kept and the film all have that shape, so what lines up in one lines up in the others.
+- `session.ts` runs the countdown, the spoken instructions and the turns while nobody touches the phone. `booth.ts` has the camera, the tilt of the phone and the sounds. A photo is saved the way the camera sees it, not mirrored, so both cameras of a phone give the same.
+- `film.ts` draws the time-lapse on a canvas. It keeps only the next few photos open, waits for a late one rather than skipping it, and shows at most 110 days. A video is the same canvas, recorded while it plays.
+
+Browsers can throw this storage away, and an iPhone does so after a week without a visit unless the app is on the home screen. The page therefore says where the photos are, asks for a backup every month, and tells iPhone users to install the app first. An installed iPhone app cannot download files, so there a backup or a video goes through the share sheet (`handOver` in `transfer.ts`).
+
 ## AI
 
 Two routes use it, both optional. `/api/coach` streams an answer. What the coach knows about the person is read from the database, so nobody can change its limits from the browser.
@@ -81,4 +92,4 @@ The bottom bar becomes a sidebar at 52rem (`desk`). Inside a page, columns depen
 
 ## Tests
 
-`npm test` covers calculations, sync, import, limits and barcodes. `npm run test:e2e` drives the production build in Chrome at phone and computer sizes: accounts, logging, sync between two devices, offline use, import and backup, the camera (with a recorded barcode), the microphone (with beeps), accessibility in both themes, and layout from 320 to 1600 pixels. Groq, Open Food Facts and email are replaced by `tests/e2e/fake-services.mjs`.
+`npm test` covers calculations, sync, import, limits, barcodes and the backup file for photos. `npm run test:e2e` drives the production build in Chrome at phone and computer sizes: accounts, logging, sync between two devices, offline use, import and backup, the camera (with a recorded barcode), progress photos from the first shot to a saved video, the microphone (with beeps), accessibility in both themes, and layout from 320 to 1600 pixels. Groq, Open Food Facts and email are replaced by `tests/e2e/fake-services.mjs`.

@@ -48,6 +48,9 @@ test('reads a photo, and says when there is no food or the service is busy', asy
 test('a phone opens its camera app or gallery, and a computer without a camera says so', async ({ app, isMobile }) => {
   await app.getByRole('button', { name: 'Add to lunch' }).click();
   await app.getByRole('button', { name: 'Photo or text' }).click();
+  // Closing the gallery without a photo leaves the panel open. The browser reports it like an Escape key.
+  await app.getByLabel(/^Choose/).dispatchEvent('cancel');
+  await expect(app.getByRole('dialog', { name: 'Add food' })).toBeVisible();
   if (isMobile) {
     await expect(app.getByLabel('Take a photo')).toHaveAttribute('capture', 'environment');
     await expect(app.getByLabel('Choose from gallery')).not.toHaveAttribute('capture');

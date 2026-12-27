@@ -9,8 +9,9 @@ import { num, portion } from '../../core/format';
 import { ideaItems, nextIdea } from '../../core/ideas';
 import { BURN_SHARE, budgetFor, burntOn, eatenOn, sum, targets } from '../../core/nutrition';
 import { MEALS, NUTRIENTS, type DayLog, type Entry, type MealKey } from '../../core/types';
-import { useApp, useData, useProfile } from '../app-provider';
+import { useApp, useData, usePhotos, useProfile } from '../app-provider';
 import { NutrientList } from '../nutrient-row';
+import { usePhotoSettings } from '../photos/parts';
 import { Plate } from '../plate';
 import { SettingsLink } from '../shell';
 import { useToast } from '../toaster';
@@ -259,8 +260,8 @@ function Habits({
   const note = 'text-sm leading-snug text-mute';
   return (
     <section className="py-4.5">
-      <h2 className="text-xl leading-tight font-semibold">Water, steps and sleep</h2>
-      <div className="mt-3 grid grid-cols-3 gap-2.5">
+      <h2 className="text-xl leading-tight font-semibold">Daily habits</h2>
+      <div className="mt-3 grid grid-cols-2 gap-2.5">
         <button type="button" className={tile} onClick={() => onWater(Math.min(60, water + 1))}>
           <span className={note}>Water</span>
           <b className="text-xl font-semibold">{num(water * 0.25, 2)} L</b>
@@ -276,6 +277,7 @@ function Habits({
           <b className="text-xl font-semibold">{num(day?.sleep, 1)} h</b>
           <span className={note}>aim for 7 to 8</span>
         </button>
+        <PhotoTile className={tile} note={note} />
       </div>
       {water > 0 && (
         <Button tone="plain" className="mt-1 -ml-1.5" onClick={() => onWater(water - 1)}>
@@ -283,6 +285,25 @@ function Habits({
         </Button>
       )}
     </section>
+  );
+}
+
+/** Whether the day has its progress photos. It never shows one. */
+function PhotoTile({ className, note }: { className: string; note: string }) {
+  const { date, today, open } = useApp();
+  const { list, status } = usePhotos();
+  const { poses } = usePhotoSettings();
+  const taken = list.filter((photo) => photo.date === date).length;
+  let state = date === today ? 'Not yet' : 'None';
+  if (taken) state = taken < poses.length ? `${taken} of ${poses.length}` : 'Done';
+  // Empty for the moment it takes to look, rather than a wrong answer
+  else if (status === 'opening') state = '\u00a0';
+  return (
+    <button type="button" className={className} onClick={() => open({ type: 'photos', date })}>
+      <span className={note}>Photos</span>
+      <b className="text-xl font-semibold">{state}</b>
+      <span className={note}>{poses.length === 1 ? 'one a day' : `${poses.length} sides, once a day`}</span>
+    </button>
   );
 }
 

@@ -170,6 +170,93 @@ dialog[open] {
   }
 }
 
+/*
+ * Progress photos (components/photos). The frame has the shape of a photo and shows exactly what is kept, so it is
+ * never cut off by the screen. Text inside it is sized by the frame, because it is read from across a room.
+ */
+@utility photo-frame {
+  position: relative;
+  display: block;
+  aspect-ratio: 9 / 16;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  background: #0f1612;
+  color: #fff;
+  container-type: size;
+}
+.photo-stage {
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: calc(0.5rem + env(safe-area-inset-top)) 0.75rem calc(0.875rem + env(safe-area-inset-bottom));
+  background: #0f1612;
+  color: #fff;
+  user-select: none;
+}
+.photo-stage[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  gap: 0.625rem;
+}
+.photo-stage-middle {
+  display: grid;
+  place-items: center;
+  container-type: size;
+  & > * {
+    height: min(100cqh, 100cqw * 16 / 9);
+    border-radius: 1rem;
+  }
+}
+.photo-level {
+  position: absolute;
+  inset: 50% 24% auto;
+  height: 2px;
+  color: #fff;
+  &[data-level='true'] {
+    color: #7dffb8;
+  }
+  &::before,
+  &::after,
+  i {
+    position: absolute;
+    height: 2px;
+    border-radius: 1px;
+    background: currentColor;
+  }
+  &::before,
+  &::after {
+    content: '';
+    width: 15%;
+    opacity: 0.65;
+  }
+  &::after {
+    right: 0;
+  }
+  i {
+    inset: 0 20%;
+  }
+}
+.photo-flash {
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  opacity: 0;
+  animation: photo-flash 0.5s;
+  pointer-events: none;
+}
+@keyframes photo-flash {
+  0% {
+    opacity: 0.95;
+  }
+}
+@container (max-width: 310px) {
+  .photo-corner-label {
+    display: none;
+  }
+}
+
 /* The thali fills as food is logged */
 .katori-fill {
   transition: transform 0.6s cubic-bezier(0.3, 0.7, 0.3, 1);

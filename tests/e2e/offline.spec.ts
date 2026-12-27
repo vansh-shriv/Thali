@@ -31,7 +31,7 @@ test('works without a network, on pages never opened before, and catches up late
     await expect(app.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
   }
   await app.goto('/progress');
-  await expect(app.getByRole('heading', { name: 'Progress' })).toBeVisible();
+  await expect(app.getByRole('heading', { name: 'Progress', exact: true })).toBeVisible();
   await app.goto('/today');
   await expect(app.getByRole('region', { name: 'Lunch' })).toContainText('110 kcal');
 

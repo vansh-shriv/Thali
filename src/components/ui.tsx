@@ -38,6 +38,13 @@ const ICONS = {
     'M4 8h3.5L9 5.5h6L16.5 8H20a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
   picture:
     'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM3.5 16.5l5-5 4 4 2.5-2.5 5.5 5M15.5 9.5h.01',
+  check: 'M5 12.5l4.5 4.5L19 7.5',
+  play: 'M8 5v14l11-7z',
+  pause: 'M8.5 6v12M15.5 6v12',
+  eye: 'M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  flip: 'M4 11a8 8 0 0 1 13.6-4.6L20 8.8M20 4v4.8h-4.8M20 13a8 8 0 0 1-13.6 4.6L4 15.2M4 20v-4.8h4.8',
+  turn: 'M19.4 13.5A7.6 7.6 0 1 1 17.5 6.7l3 2.8M20.5 4.5v5h-5',
+  level: 'M2.5 12h5M16.5 12h5M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z',
   mic: 'M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
 } as const;
 export type IconName = keyof typeof ICONS;
@@ -246,12 +253,15 @@ export function Sheet({
   onClose,
   footer,
   tall,
+  wide,
   children,
 }: {
   title: string;
   onClose: () => void;
   footer?: ReactNode;
   tall?: boolean;
+  /** Room for two columns on a computer */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -282,13 +292,16 @@ export function Sheet({
       ref={ref}
       aria-labelledby={titleId}
       onCancel={(e) => {
+        // It also arrives here from a dialog on top of this one, and from a file box when no file was chosen
+        if (e.target !== e.currentTarget) return;
         e.preventDefault();
         onClose();
       }}
       onClick={(e) => e.target === e.currentTarget && onClose()}
       className={cx(
         'fixed m-0 max-h-[92dvh] w-full max-w-none flex-col overflow-hidden bg-paper p-0 text-ink open:flex',
-        'inset-x-0 top-auto bottom-0 rounded-t-[18px] sm:inset-0 sm:m-auto sm:w-[35rem] sm:rounded-[18px]',
+        'inset-x-0 top-auto bottom-0 rounded-t-[18px] sm:inset-0 sm:m-auto sm:rounded-[18px]',
+        wide ? 'sm:w-[min(51rem,100vw)]' : 'sm:w-[35rem]',
         tall ? 'h-[92dvh] sm:h-[min(47rem,92dvh)]' : 'sm:h-fit',
       )}
     >

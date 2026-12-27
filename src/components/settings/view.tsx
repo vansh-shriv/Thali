@@ -10,7 +10,8 @@ import { downloadBackup, downloadCsv, readImport, type Import } from '../../clie
 import { num } from '../../core/format';
 import { currentWeight } from '../../core/progress';
 import { GoogleButton } from '../account/google';
-import { useApp, useData } from '../app-provider';
+import { useApp, useData, usePhotos } from '../app-provider';
+import { count } from '../photos/parts';
 import { useToast } from '../toaster';
 import { Button, ErrorText, Field, Segmented } from '../ui';
 import { PlanForm } from './plan-form';
@@ -161,13 +162,17 @@ function Data() {
         here.
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button tone="soft" onClick={() => downloadCsv(data)}>
+        <Button tone="soft" onClick={() => void downloadCsv(data)}>
           Download spreadsheet
         </Button>
-        <Button tone="soft" onClick={() => downloadBackup(data)}>
+        <Button tone="soft" onClick={() => void downloadBackup(data)}>
           Download backup
         </Button>
       </div>
+      <p className="text-mute">
+        Progress photos are only on the device they were taken on, so they are not in these files. They have a backup of
+        their own on the Progress page.
+      </p>
       <p className="pt-3">
         Import a backup or spreadsheet from Thali, including the file from “Download my data” in the Claude version.
         Importing the same file twice does not add anything twice.
@@ -232,8 +237,9 @@ function useHasPassword(panel: Panel) {
 }
 
 function Account() {
-  const { store } = useApp();
+  const { store, photos } = useApp();
   const { user, sync } = useData();
+  const { list } = usePhotos();
   const [panel, setPanel] = useState<Panel>(null);
   const hasPassword = useHasPassword(panel);
   const [problem, setProblem] = useState('');
@@ -243,18 +249,21 @@ function Account() {
     return () => clearInterval(timer);
   }, []);
 
-  const leave = async () => {
+  const leave = async (withPhotos = false) => {
     // Only the server can end the session. Clearing this device first would look signed out without being so.
     const { error } = await auth.signOut().catch(() => ({ error: {} }));
     if (error) return setProblem(authError(error));
     rememberedUser.set(null);
+    // An empty library goes as well, so that nothing about this person is left behind
+    if (withPhotos || !photos.getSnapshot().list.length) await photos.forget();
     await store.close(true);
     openFresh('/');
   };
   const signOut = async () => {
     setProblem('');
     await store.sync();
-    if (store.getSnapshot().sync.waiting > 0) return setPanel('leave');
+    // Neither unsent changes nor photos exist anywhere else, so what happens to them is not decided here
+    if (store.getSnapshot().sync.waiting > 0 || photos.getSnapshot().list.length) return setPanel('leave');
     await leave();
   };
 
@@ -300,16 +309,30 @@ function Account() {
       </div>
       <ErrorText>{problem}</ErrorText>
       {panel === 'leave' && (
-        <div role="alert" className="rounded-2xl bg-soft p-4.5">
-          <p>
-            {num(sync.waiting)} {sync.waiting === 1 ? 'change has' : 'changes have'} not reached your account yet.
-            Signing out now removes {sync.waiting === 1 ? 'it' : 'them'} from this device for good.
-          </p>
-          <div className="mt-3 flex flex-wrap gap-2">
+        <div role="alert" className="space-y-3 rounded-2xl bg-soft p-4.5">
+          {sync.waiting > 0 && (
+            <p>
+              {num(sync.waiting)} {sync.waiting === 1 ? 'change has' : 'changes have'} not reached your account yet.
+              Signing out now removes {sync.waiting === 1 ? 'it' : 'them'} from this device for good.
+            </p>
+          )}
+          {list.length > 0 && (
+            <p>
+              {count(list.length, 'progress photo')} {list.length === 1 ? 'is' : 'are'} on this device only, not in your
+              account. They can stay here until you sign in again. If other people use this device, back them up on the
+              Progress page and delete them.
+            </p>
+          )}
+          <div className="flex flex-wrap gap-2">
             <Button onClick={() => setPanel(null)}>Stay signed in</Button>
             <Button tone="bad" onClick={() => void leave()}>
-              Sign out anyway
+              {list.length ? 'Sign out, keep photos' : 'Sign out anyway'}
             </Button>
+            {list.length > 0 && (
+              <Button tone="bad" onClick={() => void leave(true)}>
+                Sign out, delete photos
+              </Button>
+            )}
           </div>
         </div>
       )}
@@ -374,7 +397,8 @@ function ChangePassword({ onDone }: { onDone: () => void }) {
 }
 
 function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
-  const { store } = useApp();
+  const { store, photos } = useApp();
+  const { list } = usePhotos();
   const [proof, setProof] = useState('');
   const [error, setError] = useState('');
   const [tooLongAgo, setTooLongAgo] = useState(false);
@@ -393,6 +417,7 @@ function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
       return setError(authError(problem));
     }
     rememberedUser.set(null);
+    await photos.forget();
     await store.close(true);
     openFresh('/?deleted=1');
   };
@@ -418,6 +443,12 @@ function DeleteAccount({ hasPassword }: { hasPassword: boolean }) {
         This deletes your account and everything you have logged, on every device. It cannot be undone, so download a
         backup first if you may want it.
       </p>
+      {list.length > 0 && (
+        <p>
+          It also deletes the {count(list.length, 'progress photo')} on this device. They have a backup of their own on
+          the Progress page.
+        </p>
+      )}
       {hasPassword ? (
         <Field
           label="Your password"

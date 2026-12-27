@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test as base, type BrowserContext, type Page } from '@playwright/test';
 import type { Mutation } from '../../src/core/sync';
 import type { Profile } from '../../src/core/types';
@@ -91,10 +92,11 @@ export const test = base.extend<Fixtures>({
       const problems: string[] = [];
       page.on('pageerror', (e) => problems.push(e.message));
       page.on('console', (m) => {
-        // Without a network, Next says that it loads the next page in full; the service worker then answers from its copy
+        // Without a network, Next says that it loads the next page in full; the service worker then answers from its copy.
+        // Playwright's recorder tries to fetch a copy of photos on the screen, which the security policy does not allow.
         if (
           m.type() === 'error' &&
-          !/Failed to load resource|net::ERR_|Falling back to browser navigation/.test(m.text())
+          !/Failed to load resource|net::ERR_|Falling back to browser navigation|Connecting to 'blob:/.test(m.text())
         )
           problems.push(m.text());
       });
@@ -133,3 +135,11 @@ export const saved = (page: Page) =>
     });
     expect(waiting).toBe(0);
   }).toPass({ timeout: 10_000 });
+
+/** Looks for anything that a screen reader, a keyboard or weak eyes would trip over */
+export async function accessible(page: Page, where: string) {
+  const { violations } = await new AxeBuilder({ page })
+    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
+    .analyze();
+  expect.soft(violations.map((v) => `${where}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
+}

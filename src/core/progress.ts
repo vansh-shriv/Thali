@@ -22,6 +22,24 @@ export function trend(points: WeighIn[]): TrendPoint[] {
   });
 }
 
+/** The trend on any day, read off the line between two weigh-ins. Null for someone who never weighed in. */
+export function trendOn(points: TrendPoint[], date: string): number | null {
+  if (!points.length) return null;
+  const next = points.findIndex((p) => p.date >= date);
+  if (next < 1) return (next === 0 ? points[0] : points.at(-1)!).trend;
+  const [a, b] = [points[next - 1], points[next]];
+  return a.trend + ((b.trend - a.trend) * daysBetween(a.date, date)) / daysBetween(a.date, b.date);
+}
+
+/** The waist measurement closest to a day, if there is one within ten days of it */
+export function waistNear(log: Log, date: string): number | null {
+  const away = (d: string) => Math.abs(daysBetween(d, date));
+  const [nearest] = Object.keys(log)
+    .filter((d) => log[d].waist && away(d) <= 10)
+    .sort((a, b) => away(a) - away(b));
+  return nearest ? log[nearest].waist : null;
+}
+
 export const currentWeight = (log: Log, profile: Pick<Profile, 'startWeight'>) =>
   trend(weighIns(log)).at(-1)?.trend ?? profile.startWeight;
 

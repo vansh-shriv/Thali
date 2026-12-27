@@ -32,6 +32,18 @@ export default function Privacy() {
         This is kept in the app’s database. A copy of your log is also kept in your browser, so the app works offline.
         Signing out removes that copy.
       </p>
+      <h2>Progress photos</h2>
+      <p>
+        The photos you take of your body stay in the browser of the device you take them on. They are never sent to this
+        app’s server, to an AI service or to anyone else, and they are not in your account, so your other devices do not
+        have them. The camera is only on while its screen is open. Comparing photos, and making a film or a video of
+        them, happens on your device as well.
+      </p>
+      <p>
+        You can save them as a file, and delete one day or all of them. When you sign out, you choose whether they stay
+        on the device. Someone else who signs in there does not see them in the app. Deleting your account deletes them
+        from the device you do it on.
+      </p>
       <h2>What leaves the app</h2>
       <ul>
         <Suspense fallback={<Estimates service={env.ai?.service} voice={env.voice !== null} />}>
@@ -80,7 +92,7 @@ function Estimates({ service, voice }: { service: 'groq' | 'claude' | undefined;
       {claude ? 'Anthropic, the company behind the Claude AI model' : GROQ}.
       {voice && claude && ` What you say to the coach is turned into words by ${GROQ}.`} For the coach this includes
       your age, sex, height, weight, targets, and today’s food and exercise. Your email address is not sent. Photos are
-      shrunk first, which removes location details. The app does not keep photos{voice && ' or recordings'}.
+      shrunk first, which removes location details. The app does not keep these photos{voice && ' or recordings'}.
       {(!claude || voice) &&
         ' Groq says that it does not keep what it gets either, except for up to 30 days when it looks into a fault or misuse, and that it does not train AI with it.'}
     </li>

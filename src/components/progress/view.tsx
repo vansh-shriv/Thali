@@ -18,6 +18,7 @@ import {
 import { NUTRIENTS, type Log } from '../../core/types';
 import { useApp, useData, useProfile } from '../app-provider';
 import { NutrientList } from '../nutrient-row';
+import { ProgressPhotos } from '../photos/section';
 import { PageHead } from '../shell';
 import { useToast } from '../toaster';
 import { Bar, Button, buttonClass, Chip, cx, IconButton } from '../ui';
@@ -153,6 +154,8 @@ export function ProgressView() {
           </dl>
           {points.length > 0 && <WeighInList points={points} />}
         </section>
+
+        <ProgressPhotos />
 
         <div className="mt-7 grid items-start gap-x-14 gap-y-8 @3xl:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)]">
           <div className="space-y-8">

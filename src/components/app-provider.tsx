@@ -13,6 +13,8 @@ import {
 } from 'react';
 import { auth, rememberedUser } from '../client/auth';
 import { listenForInstall } from '../client/install';
+import { NO_PHOTOS, PhotoLibrary } from '../client/body/library';
+import type { NewShots } from '../client/body/session';
 import { EMPTY, Store, type Snapshot } from '../client/store';
 import { isoDate } from '../core/dates';
 import type { MealKey, Profile, RoutineKey } from '../core/types';
@@ -28,10 +30,14 @@ export type SheetName =
   | { type: 'habit'; field: 'steps' | 'sleep' }
   | { type: 'activity' }
   | { type: 'workout'; routine: RoutineKey }
-  | { type: 'coach' };
+  | { type: 'coach' }
+  /** `kept` are photos that were taken and not saved yet */
+  | { type: 'photos'; date: string; kept?: NewShots }
+  | { type: 'look-back'; example?: boolean };
 
 type App = {
   store: Store;
+  photos: PhotoLibrary;
   /** The day on screen */
   date: string;
   setDate: (date: string) => void;
@@ -50,6 +56,11 @@ export function useApp(): App {
   return app;
 }
 export const useData = () => useContext(DataContext);
+/** Which progress photos are on this device */
+export function usePhotos() {
+  const { photos } = useApp();
+  return useSyncExternalStore(photos.subscribe, photos.getSnapshot, () => NO_PHOTOS);
+}
 /** The person's plan. Only for screens inside the shell, which never shows them without one. */
 export function useProfile(): Profile {
   const { profile } = useData();
@@ -151,6 +162,12 @@ function Signed({ store, children }: { store: Store; children: ReactNode }) {
   const [date, setDate] = useState(today);
   const pathname = usePathname();
   const [sheet, setSheet] = useState<{ name: SheetName; key: number; on: string } | null>(null);
+  const [photos] = useState(() => new PhotoLibrary(store.userId));
+
+  useEffect(() => {
+    void photos.open();
+    return () => photos.close();
+  }, [photos]);
 
   useEffect(() => {
     const check = () => {
@@ -173,7 +190,10 @@ function Signed({ store, children }: { store: Store; children: ReactNode }) {
     [pathname],
   );
   const close = useCallback(() => setSheet(null), []);
-  const app = useMemo<App>(() => ({ store, date, setDate, today, open, close }), [store, date, today, open, close]);
+  const app = useMemo<App>(
+    () => ({ store, photos, date, setDate, today, open, close }),
+    [store, photos, date, today, open, close],
+  );
 
   return (
     <AppContext.Provider value={app}>

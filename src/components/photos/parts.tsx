@@ -1,0 +1,111 @@
+'use client';
+
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { FEET, HEAD, poseOf, type PoseId } from '../../client/body/poses';
+import { photoSettings } from '../../client/body/settings';
+import { useApp } from '../app-provider';
+
+/** Short names for where there is little room */
+export const SIDE: Record<PoseId, string> = { front: 'Front', left: 'Left', back: 'Back', right: 'Right' };
+export const WITH_YEAR: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
+export const SHORT: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+export const count = (n: number, one: string) => `${n.toLocaleString('en-IN')} ${one}${n === 1 ? '' : 's'}`;
+export const megabytes = (bytes: number) =>
+  `${Math.max(0.1, bytes / 1048576).toLocaleString('en-IN', { maximumFractionDigits: bytes < 1e7 ? 1 : 0 })} MB`;
+export const isPhone = () => window.matchMedia('(pointer: coarse)').matches;
+
+export const usePhotoSettings = () =>
+  useSyncExternalStore(photoSettings.subscribe, photoSettings.get, photoSettings.get);
+
+/** The figure to stand in. As a guide, everything around it is darker. */
+export function Outline({ pose, guide }: { pose: PoseId; guide?: boolean }) {
+  const { body, inside, flip } = poseOf(pose);
+  return (
+    <svg
+      viewBox="0 0 90 160"
+      aria-hidden="true"
+      className="absolute inset-0 size-full fill-none stroke-current stroke-[1.1]"
+      strokeLinejoin="round"
+      strokeLinecap="round"
+    >
+      <g transform={flip ? 'matrix(-1 0 0 1 90 0)' : undefined}>
+        {guide && (
+          <path d={`M0 0H90V160H0Z${body}`} fillRule="evenodd" className="fill-[#08120d] stroke-none opacity-50" />
+        )}
+        <path d={body} />
+        {inside && <path d={inside} strokeOpacity={0.5} />}
+      </g>
+    </svg>
+  );
+}
+/** Where the head and the feet belong */
+export const Lines = () =>
+  [
+    { at: HEAD, label: 'Top of head' },
+    { at: FEET, label: 'Feet' },
+  ].map(({ at, label }) => (
+    <span
+      key={label}
+      style={{ top: `${at * 100}%` }}
+      className="pointer-events-none absolute inset-x-0 border-t-[1.5px] border-dashed border-white/55 px-2.5 py-1 text-xs leading-tight font-medium"
+    >
+      {label}
+    </span>
+  ));
+
+type PictureProps = { alt: string; className?: string };
+
+/** A photo that is in memory. Its address is given back when it leaves the screen. */
+export function BlobPhoto({ blob, alt, className }: PictureProps & { blob: Blob }) {
+  const image = useRef<HTMLImageElement>(null);
+  useLayoutEffect(() => {
+    const url = URL.createObjectURL(blob);
+    image.current!.src = url;
+    return () => URL.revokeObjectURL(url);
+  }, [blob]);
+  // eslint-disable-next-line @next/next/no-img-element -- it is on this device, so there is nothing to optimise
+  return <img ref={image} alt={alt} draggable={false} className={className} />;
+}
+/** A photo from the library, read when it comes on the screen */
+export function StoredPhoto({ date, pose, ...props }: PictureProps & { date: string; pose: PoseId }) {
+  const { photos } = useApp();
+  const [blob, setBlob] = useState<Blob>();
+  useEffect(() => {
+    let gone = false;
+    photos.get(date, pose).then(
+      (photo) => !gone && setBlob(photo),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, [photos, date, pose]);
+  return blob && <BlobPhoto blob={blob} {...props} />;
+}
+
+/**
+ * Fills the screen, above the panel that opened it. Like the panels it is a native dialog, so Escape and the Android back
+ * gesture close it.
+ */
+export function Stage({ label, onClose, children }: { label: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    if (!dialog.open) dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-label={label}
+      onCancel={(e) => {
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        onClose();
+      }}
+      className="photo-stage on-field"
+    >
+      {children}
+    </dialog>
+  );
+}

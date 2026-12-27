@@ -2,19 +2,33 @@ import { readCsv, toCsv } from '../core/csv';
 import { isoDate } from '../core/dates';
 import type { Mutation } from '../core/sync';
 import type { EntityName, Profile } from '../core/types';
+import { isAppleMobile, isInstalled } from './install';
 import type { Snapshot } from './store';
 
-function download(name: string, type: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+/** An iPhone app on the home screen cannot download. The share sheet can save to Files or Photos instead. */
+export const savesByShare = () => isAppleMobile() && isInstalled() && Boolean(navigator.canShare);
+
+/** Gives someone a file. Call it straight from a tap. Gives false if they closed the share sheet without saving. */
+export async function handOver(name: string, data: Blob): Promise<boolean> {
+  const share = { files: [new File([data], name, { type: data.type })] };
+  if (savesByShare() && navigator.canShare(share))
+    try {
+      await navigator.share(share);
+      return true;
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return false;
+    }
+  const url = URL.createObjectURL(data);
   const link = document.createElement('a');
   link.href = url;
   link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  return true;
 }
 
 export const downloadCsv = (data: Snapshot) =>
-  download(`thali-${isoDate(new Date())}.csv`, 'text/csv;charset=utf-8', toCsv(data.log));
+  handOver(`thali-${isoDate(new Date())}.csv`, new Blob([toCsv(data.log)], { type: 'text/csv;charset=utf-8' }));
 
 /** Everything, in a form that can be put back exactly */
 export function toBackup(data: Snapshot) {
@@ -37,7 +51,10 @@ export function toBackup(data: Snapshot) {
   };
 }
 export const downloadBackup = (data: Snapshot) =>
-  download(`thali-backup-${isoDate(new Date())}.json`, 'application/json', JSON.stringify(toBackup(data), null, 1));
+  handOver(
+    `thali-backup-${isoDate(new Date())}.json`,
+    new Blob([JSON.stringify(toBackup(data), null, 1)], { type: 'application/json' }),
+  );
 
 export type Import = {
   changes: { entity: EntityName; key: string; patch: Mutation['patch'] }[];

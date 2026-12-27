@@ -1,17 +1,10 @@
-import AxeBuilder from '@axe-core/playwright';
 import type { Page } from '@playwright/test';
-import { expect, push, test, TODAY } from './helpers';
+import { accessible as check, expect, push, test, TODAY } from './helpers';
 import { zeroNutrients } from '../../src/core/nutrition';
 
 const PUBLIC = ['/', '/sign-in', '/sign-up', '/forgot-password', '/reset-password', '/privacy', '/terms'];
 const APP = ['/today', '/eat', '/move', '/progress', '/settings'];
 
-const check = async (page: Page, where: string) => {
-  const { violations } = await new AxeBuilder({ page })
-    .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'])
-    .analyze();
-  expect.soft(violations.map((v) => `${where}: ${v.id} ${v.nodes.map((n) => n.target).join(' ')}`)).toEqual([]);
-};
 const noSidewaysScroll = async (page: Page, where: string) => {
   const extra = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(extra, `${where} is wider than the screen`).toBeLessThanOrEqual(0);
