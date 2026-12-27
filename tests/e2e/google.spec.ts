@@ -101,7 +101,8 @@ test('deletes an account that has no password', async ({ page, context }) => {
   await remove.click();
   await expect(page.getByText('You signed in more than a day ago.')).toBeVisible();
   await page.unroute('**/api/auth/delete-user');
-  await page.getByRole('button', continueWithGoogle).click();
+  // It starts and ends on the same page, so the address alone does not say that Google has answered
+  await Promise.all([page.waitForURL(/\/welcome/), page.getByRole('button', continueWithGoogle).click()]);
   await expect(page).toHaveURL('/settings');
 
   await expect(page.getByText('with Google.')).toBeVisible();
