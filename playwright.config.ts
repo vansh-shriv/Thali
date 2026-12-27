@@ -25,12 +25,14 @@ export default defineConfig({
     launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
   projects: [
-    { name: 'phone', use: { ...devices['Pixel 7'] } },
+    { name: 'phone', use: { ...devices['Pixel 7'] }, testIgnore: /finder/ },
     {
       name: 'desktop',
       use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 850 } },
-      testIgnore: /scanner|offline/,
+      testIgnore: /scanner|offline|finder/,
     },
+    // Drawing without a graphics card keeps the whole computer busy, so these run when the others are done
+    { name: 'finder', use: { ...devices['Pixel 7'] }, testMatch: /finder/, dependencies: ['phone', 'desktop'] },
   ],
   webServer: [
     {

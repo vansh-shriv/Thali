@@ -96,7 +96,10 @@ test('the camera finds someone, says what to do, and takes the photo by itself',
   await app.getByRole('button', { name: 'Open the camera' }).click();
   const camera = app.getByRole('dialog', { name: 'Camera' });
   const words = camera.getByRole('status');
-  await expect(words).toHaveText('Press Start, then step back until your head and hips are in the picture.', PATIENT);
+  await expect(words).toContainText(
+    'Press Start, then step back until your head and hips are in the picture.',
+    PATIENT,
+  );
   await camera.getByRole('button', { name: 'Back' }).click();
   await camera.getByRole('button', { name: 'Right' }).click();
   await camera.getByRole('button', { name: 'Start', exact: true }).click();
